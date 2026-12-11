@@ -1007,6 +1007,7 @@ export function buildStrategy(input: BuildInput): Strategy {
     estimatedMinutes: input.durationMinutes ?? shape.naturalMinutes,
     fitNote,
     simulated: true,
+    model: null,
   };
 }
 
@@ -1031,6 +1032,34 @@ export function regenerateQuestions(
     })),
     estimatedMinutes: fresh.estimatedMinutes,
     fitNote: fresh.fitNote,
+  };
+}
+
+export function regenerateOneDemoQuestion(
+  strategy: Strategy,
+  input: BuildInput,
+  questionId: string,
+): Strategy {
+  const current = strategy.questions.find((question) => question.id === questionId);
+  if (!current) return strategy;
+  const other: QuestionBank = strategy.questionBank === "primary" ? "alternate" : "primary";
+  const fresh = buildStrategy({
+    ...input,
+    scenarioId: strategy.scenarioId,
+    questionBank: other,
+  });
+  const replacement =
+    fresh.questions.find(
+      (question) => question.objectiveKey === current.objectiveKey && question.text !== current.text,
+    ) ?? fresh.questions.find((question) => question.text !== current.text);
+  if (!replacement) return strategy;
+  return {
+    ...strategy,
+    questions: strategy.questions.map((question) =>
+      question.id === questionId
+        ? { ...replacement, id: questionId, objectiveKey: current.objectiveKey }
+        : question,
+    ),
   };
 }
 

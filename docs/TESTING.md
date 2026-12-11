@@ -1,6 +1,6 @@
 # Testing
 
-**Status:** Phase 2 checks were run on December 11, 2026. No live model or database was involved.
+**Status:** Phase 3 checks were run on December 11, 2026. No live OpenAI request was sent. This machine has no `.env.local` and no `OPENAI_API_KEY`.
 
 ## Commands
 
@@ -8,41 +8,64 @@
 | --- | --- |
 | `npm run typecheck` | Passed |
 | `npm run lint` | Passed |
-| `npm run build` | Passed. Next.js 16.5.1 produced the dashboard, create, edit, review, results, and interview routes. |
+| `npm run build` | Passed. Next.js 16.5.1 built the screens and a dynamic `POST /api/strategy` route. |
+| `npx tsx scripts/phase3-checks.ts` | Passed |
 
-The production build was run after the last code changes to the scripted scenarios and interview copy.
+The local check covers duration bounds, rejection of a leading question, rejection of too many questions for a 10-minute cap, a forced strategy after the clarification limit, a too-short question, duplicate request ids, the 12-call live rate limit, scripted night-shift (7) versus tool-locker (4) versus a 10-minute night-shift guide (3), a structured-output schema whose root is an object, and a missing API key. The key value was not printed.
 
-## Browser walkthrough
+## API checks against the local dev server
 
-Local server: http://localhost:3000. Data stayed in the browser.
+No model call was made. Demo mode and the missing-key path only.
+
+| Request | Result |
+| --- | --- |
+| `GET /api/strategy` | `configured: false`, model `gpt-6.1-terra` |
+| Live generate | HTTP 503 `missing_key`. No strategy body. |
+| Scripted vague productivity prompt | HTTP 200, clarification, 3 predetermined questions |
+| Scripted night-shift prompt | HTTP 200, 7 questions, objectives `meals`, `change`, `price`, `simulated: true` |
+| Scripted tool-locker prompt | HTTP 200, 4 questions, about 12 minutes, objectives `need`, `pay` |
+| Scripted night-shift with 10 minutes | HTTP 200, 3 questions, 10 minutes |
+| Same demo request id twice | First HTTP 200, second HTTP 409 `duplicate` |
+| Malformed JSON body | HTTP 400 `invalid_input` |
+
+Invalid model output and upstream failures are covered by the validators and the error mapper. They were not produced by a live model. A timeout, a 500 from OpenAI, and a schema miss were not executed against the network.
+
+## Browser
+
+Dev server: http://localhost:3000.
 
 | Flow | Result |
 | --- | --- |
-| Empty dashboard, then Create Campaign | Passed. Counts started at zero. |
-| Night-shift example | Passed. Simulated workflow, then 7 questions, about 22 minutes. Founder-provided facts and AI-inferred assumptions were labeled. |
-| Edit and reorder | Passed. Moving the first question down changed the guide. Review & Share showed the new order. |
-| Publish, copy link, QR code | Passed. The link was `http://localhost:3000/i/...`. An SVG QR code rendered. |
-| Participant interview | Passed. Suggested reply filled the composer. Sending it produced a scripted follow-up. Clarification returned a neutral explanation. Skip advanced the guide. Skipping the rest reached Interview complete. |
-| Early exit | Passed. Start another demonstration, then End interview, then Confirm end, showed Interview ended early. |
-| Results | Passed. Total, completed, and incomplete counts updated. Scripted samples (Riley Chen and Jordan Patel) were labeled fictional. The browser transcript was labeled separately. Limitations said the set does not validate the idea. |
-| Vague example | Passed. "I want to build an app that helps people be more productive." stopped for three clarification questions. After answers, the focus-booth scenario showed 5 questions and about 16 minutes. |
-| Tool-locker example | Passed. 4 questions and about 12 minutes. |
-| Dashboard after those campaigns | Passed. Drafts and the published night-shift campaign were listed with interview counts. |
-| Narrow layout | Passed. At a 390px-wide viewport the dashboard stats stacked, and the interview used a single chat column with left and right bubbles. |
+| Create Campaign, live mode, vague example, Generate | Passed. The page named `gpt-6.1-terra`, warned that the key is missing, then showed: "The server does not have OPENAI_API_KEY... No strategy was generated." It stayed on the form. |
+| Scripted mode, same vague prompt | Passed. Three scripted clarification questions, labeled as predetermined. |
+| Continue with labeled assumptions | Passed. Focus-booth demonstration, 5 questions, about 16 minutes, assumptions badged AI-inferred. |
+| Move question down | Passed. Question 1 became "What interrupted that session, if anything?" |
+| Regenerate one question | Passed. That question changed to an alternate scripted question. The others stayed. |
+| Dashboard | Passed. Older campaigns remained, including the published night-shift campaign and its interview counts. New draft labeled "Scripted strategy". |
+| Narrow layout | Passed at a 390px-wide viewport. Strategy cards stacked in one column. The Next.js dev indicator overlapped one card; that badge is not part of the app. |
 
-Desktop width was used for the full create, publish, interview, and results path. The narrow viewport was checked on the dashboard and the completed interview.
+Desktop width was used for the create, clarification, edit, reorder, and regenerate path.
+
+## Not passed, because no live request was sent
+
+These were not claimed as passed:
+
+- A detailed live idea, a vague live idea, and a detailed idea that skips clarification
+- Live strategies for parking, robotics, business software, and a restaurant
+- Different live question counts or live rationales
+- A real OpenAI failure or a real invalid model payload
+- Editing a strategy that the model just wrote
+
+The scripted path still shows different objectives and question counts for the night-shift, tool-locker, focus, and 10-minute cases.
 
 ## Issue log
 
-| ID | Area | Issue | Fix | Result |
-| --- | --- | --- | --- | --- |
-| 1 | Results copy | The limitations line said "1 browser interviews". | Use the singular when the count is 1. | Fixed in `results-view.tsx`. Not re-checked in the browser after the text change. |
-| 2 | Evidence labels | The first night-shift samples mixed supporting and contradicting quotes on every assumption, so the screen could not show a clean Supports or Contradicts label. | Sample quotes for the meal questions now agree, and the change questions now both contradict the locker assumption. Price quotes stay mixed. The tool-locker pay question stays uncertain. | Fixed in `scenarios.ts`. Not re-checked in the browser. A campaign created before this change keeps its old stored samples until it is published again. |
+| ID | Area | Issue | Result |
+| --- | --- | --- | --- |
+| 1 | Live model | No API key is configured in this workspace, so live generation was not executed. | Expected. The UI and the route both stop instead of inventing a strategy. |
+| 2 | Scripted focus copy | Proceeding without clarification answers on the vague productivity example still uses the canned focus-booth summary, which mentions clarification. | Pre-existing demonstration copy. It is labeled scripted. |
+| 3 | Evidence labels | A campaign saved before the Phase 2 sample-quote change keeps the old quotes until it is published again. | Unchanged from Phase 2. Not rechecked. |
 
-## Not tested
+## Still simulated
 
-- Live OpenAI responses. Phase 2 does not call a model.
-- Supabase authentication or a hosted database.
-- Production deployment.
-- Copy-to-clipboard permission denial.
-- A second browser profile. Storage is per browser.
+Participant interviews, suggested replies, follow-ups, sample transcripts, and evidence classifications. Supabase and deployment were not tested.

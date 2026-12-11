@@ -1,6 +1,6 @@
 # Development Plan
 
-**Status:** Phase 2 is implemented as a local demonstration. Live OpenAI calls, Supabase, and deployment are not started.
+**Status:** Phase 3 connects strategy generation to a server-side OpenAI model. Interviews, analysis, Supabase, and deployment are not started.
 
 The Build Brief in [BUILD_BRIEF.md](BUILD_BRIEF.md) is the requirements source.
 
@@ -8,52 +8,80 @@ The Build Brief in [BUILD_BRIEF.md](BUILD_BRIEF.md) is the requirements source.
 
 | Choice | Role |
 | --- | --- |
-| Next.js 16 App Router | Routes, server shell, and client screens |
-| React 19 | UI |
-| TypeScript | Types for campaigns, guides, and interviews |
-| Tailwind CSS 4 | Layout and visual styling |
-| `qrcode` | SVG QR codes for the share link |
+| Next.js 16 App Router | Screens and the `/api/strategy` route |
+| React 19 and TypeScript | UI and shared types |
+| Tailwind CSS 4 | Layout |
+| OpenAI SDK, Responses API | Research strategist only |
+| Zod | Request checks and structured model output |
+| `gpt-6.1-terra` | Default model. Override with `OPENAI_MODEL` |
+| `localStorage` key `cvp-demo-v1` | Campaigns and interviews |
+| `qrcode` | Share-link QR codes |
 
-Supabase and the OpenAI API are planned, not connected. `src/lib/integrations.ts` records the server environment variable names. `.env.example` lists them empty. Phase 2 does not import either SDK and does not send prompts to a model.
+`gpt-6.1-terra` is the current cost-sensitive model that replaced `gpt-5-mini`, and it supports the Responses API and structured outputs. Standard price is about $1 per million input tokens and $5 per million output tokens. The call uses low reasoning effort, a 6,000 output-token cap, and `store: false`.
 
-## How the demonstration is structured
+Supabase remains unconnected. `src/lib/integrations.ts` records the later interviewer and analyst roles. They are not called.
+
+## Server boundary
 
 ```mermaid
 flowchart TD
   founder[Founder browser]
-  participant[Participant browser]
-  screens[Next.js screens]
-  script[Scripted strategist interviewer and analyst]
+  route["POST /api/strategy"]
+  demo[Scripted demonstration]
+  strategist[Research strategist]
+  openai[OpenAI Responses API]
   store[localStorage]
 
-  founder --> screens
-  participant --> screens
-  screens --> script
-  script --> store
+  founder --> route
+  route --> demo
+  route --> strategist
+  strategist --> openai
+  founder --> store
 ```
 
-The browser never receives an API key. Campaigns, guides, and transcripts stay in `localStorage` under `cvp-demo-v1`. Clearing site data or using another browser starts empty.
+The browser sends the description to `/api/strategy`. The route validates it, then either runs the scripted demonstration or the live strategist. The OpenAI client is imported only from server code. `OPENAI_API_KEY` is never given a `NEXT_PUBLIC_` prefix.
 
-| Module | Phase 2 behavior |
+Founder text is sent as user data, not as system instructions. The server does not log the description or the key. If the key is missing, the route returns a configuration error and does not invent a strategy. If the model output fails Zod or the research rules, the server retries once with the rule that failed. It does not substitute the scripted generator.
+
+## Schemas
+
+| Schema | Use |
 | --- | --- |
-| Create Campaign | Large prompt, optional audience, research preferences, and duration. A visible simulated workflow. Clarification when the description is thin. Editable objectives and questions. |
-| Scripted strategist | Two fictional scenarios plus a focus-booth path and a custom template. Question count changes with the scenario and with a shorter duration. Facts and inferences are labeled. Output is marked simulated. |
-| Review & Share | Shows the guide, publishes it, copies a local interview link, and renders a QR code. |
-| Interview | Scripted chat: suggestions, custom text, clarification, one follow-up, skip, and end. |
-| Results | Counts, transcripts, and a fixed evidence rule: supports, contradicts, mixed, or insufficient. Scripted samples are labeled separately from browser interviews. |
-| Future server boundary | OpenAI and Supabase stay behind the server when a later phase adds them. |
+| `strategyRequestSchema` | Founder request: prompt, optional audience, preferences, duration, additional context, clarification answers, and the action |
+| `strategistDecisionSchema` | Full model decision: clarification or a complete strategy |
+| `questionSetSchema` | Regenerated questions only |
+| `objectiveSetSchema` | Regenerated objectives, assumptions, and a link for every existing question |
+| `singleQuestionSchema` | One regenerated question and its rationale |
 
-## Folder structure
+Business rules applied after the schema:
+
+- At most 2 clarification rounds. The founder can continue earlier with labeled assumptions.
+- Question count follows the duration: 3 at 10 minutes, 3–4 at 15, 4–5 at 20, 5–7 at 30, and 3–7 with no preference.
+- Every question links to an objective, and every objective has a question.
+- A short leading-question filter rejects prompts such as "Would you buy this".
+- Removing an objective relinks its questions to a remaining objective.
+
+## Clarification
+
+The live model asks 1–3 questions only when it cannot tell who the customer is, what situation they are in, or what current behavior to study. Those questions are supposed to be specific to the idea. The scripted demonstration still uses the same three questions for a thin description. After two rounds, or when the founder chooses **Continue with labeled assumptions**, the next request must return a strategy.
+
+## What stays scripted
+
+Participant interviews, suggested replies, follow-ups, sample transcripts, and evidence labels. Live questions receive neutral scripted suggestion buttons so the existing interview screen still runs. Those buttons are labeled as scripted. Live strategies do not add fictional customer quotes.
+
+## Folder map
 
 ```
-src/app/(founder)/          Dashboard, create, edit, review, results
-src/app/i/[id]/             Participant interview
-src/components/             Screen components
-src/lib/scenarios.ts        Fictional scenarios and strategy generation
-src/lib/interview.ts        Scripted interview transitions
-src/lib/insights.ts         Evidence labels and sample transcripts
-src/lib/storage.ts          Browser storage
-src/lib/integrations.ts     Notes for later OpenAI and Supabase use
+src/app/api/strategy/route.ts     Request limits and the demo or live branch
+src/lib/ai/strategist.ts          OpenAI call, one validation retry, public errors
+src/lib/ai/schemas.ts             Model output schemas
+src/lib/ai/assess.ts              Research rules
+src/lib/ai/instructions.ts        Strategist instructions
+src/lib/ai/demo-runner.ts         Explicit scripted mode
+src/lib/scenarios.ts              Fictional Phase 2 scenarios
+src/components/campaign-editor.tsx
+src/components/interview-app.tsx  Still scripted
+src/components/results-view.tsx   Still a fixed evidence rule
 ```
 
 ## Run locally
@@ -63,25 +91,20 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000.
-
-Other checks:
+Open http://localhost:3000. See the README for the API key steps.
 
 ```bash
 npm run typecheck
 npm run lint
 npm run build
+npx tsx scripts/phase3-checks.ts
 ```
-
-Try the three example buttons on Create Campaign. The night-shift example drafts 7 questions. The tool-locker example drafts 4. The vague example asks clarification questions first. Choosing a 10-minute duration shortens a longer guide.
 
 ## Phases
 
-1. **Documentation.** Done.
-2. **Application foundation and scripted UI.** Done. This is the current phase.
-3. **Live research strategist.** Replace the scripted generator with a server-side model call. Keep the same screens and the fact-versus-inference labels.
-4. **Persisted campaigns.** Replace `localStorage` with Supabase. Add authentication only if a later prompt requires it.
-5. **Live interview and analysis.** Replace the scripted interviewer and evidence rule with server-side model calls that still cite participant responses.
-6. **Public deployment.** Host the app for the course submission, still using fictional demo content.
-
-Do not treat a small set of interviews as proof that an idea is valid.
+1. Documentation. Done.
+2. Scripted screens. Done.
+3. Live research strategist. Done. This is the current phase.
+4. Persisted campaigns with Supabase. Not started.
+5. Live interview and analysis. Not started.
+6. Public deployment. Not started.

@@ -72,7 +72,10 @@ export type Strategy = {
   questions: GuideQuestion[];
   estimatedMinutes: number;
   fitNote: string | null;
-  simulated: true;
+  /** True when a scripted demonstration produced this strategy. Live model output is false. */
+  simulated: boolean;
+  /** Model id used for a live strategy. Scripted strategies leave this empty. */
+  model: string | null;
 };
 
 export type ClarificationAnswer = {
@@ -88,7 +91,12 @@ export type Campaign = {
   prompt: string;
   audience: string;
   preferences: string;
+  additionalContext: string;
   durationMinutes: number | null;
+  /** Live calls the research strategist. Demo uses the scripted Phase 2 generator. */
+  generationMode: "live" | "demo";
+  clarificationRound: number;
+  pendingQuestions: string[];
   clarificationAnswers: ClarificationAnswer[];
   pendingClarification: boolean;
   strategy: Strategy | null;

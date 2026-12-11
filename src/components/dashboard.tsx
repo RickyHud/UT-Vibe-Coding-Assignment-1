@@ -28,6 +28,9 @@ function CampaignCard({
         <div>
           <h3 className="font-serif text-xl">{title}</h3>
           <p className="mt-1 line-clamp-2 text-sm text-muted">{campaign.prompt}</p>
+          <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-muted">
+            {campaign.strategy?.simulated === false ? "Live AI strategy" : campaign.strategy ? "Scripted strategy" : "No strategy yet"}
+          </p>
         </div>
         <p className="text-sm text-muted">
           {counts.total} interviews · {counts.completed} completed · {counts.incomplete} incomplete
@@ -57,13 +60,15 @@ export function Dashboard() {
 
   return (
     <div className="space-y-6">
-      <DemoBanner />
+      <DemoBanner>
+        Interviews and insight labels are scripted demonstrations stored in this browser. Create Campaign can call a live research strategist when the server has an API key. A failed live request is not replaced with a scripted strategy.
+      </DemoBanner>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-sm font-semibold uppercase tracking-wide text-accent-dark">Founder dashboard</p>
           <h1 className="mt-1 font-serif text-4xl">Campaigns</h1>
           <p className="mt-2 max-w-2xl text-muted">
-            Describe an idea, review a scripted research strategy, publish a demonstration link, and read simulated insights.
+            Describe an idea, review a research strategy, publish a demonstration link, and read simulated insights.
           </p>
         </div>
         <Link href="/campaigns/new" className="rounded-full bg-accent px-5 py-3 text-sm font-semibold text-white">

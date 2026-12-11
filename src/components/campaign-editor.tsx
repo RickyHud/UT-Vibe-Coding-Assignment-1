@@ -2,34 +2,18 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { DemoBanner } from "@/components/demo-banner";
 import { Button, Field, Panel, SourceBadge } from "@/components/ui";
+import type { StrategyRequest } from "@/lib/ai/contract";
 import { blankObjective, blankQuestion, moveItem, withObjectives, withQuestions } from "@/lib/edits";
 import { uid } from "@/lib/ids";
-import {
-  buildStrategy,
-  CLARIFICATION_QUESTIONS,
-  EXAMPLE_PROMPTS,
-  regenerateObjectives,
-  regenerateQuestions,
-  shouldClarify,
-} from "@/lib/scenarios";
+import { CLARIFICATION_QUESTIONS, EXAMPLE_PROMPTS } from "@/lib/scenarios";
 import { saveCampaign } from "@/lib/storage";
+import { postStrategy, strategyStatus } from "@/lib/strategy-api";
 import { useDemoStore } from "@/lib/use-demo";
 import type { Campaign, Strategy } from "@/lib/types";
-
-const STEPS = [
-  "Reading the description",
-  "Separating founder-provided facts from inferences",
-  "Drafting research objectives",
-  "Choosing how many questions this idea needs",
-];
-
-function wait(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 export function CampaignEditor({ campaignId }: { campaignId: string | null }) {
   const store = useDemoStore();
@@ -38,16 +22,59 @@ export function CampaignEditor({ campaignId }: { campaignId: string | null }) {
   const [prompt, setPrompt] = useState(existing?.prompt ?? "");
   const [audience, setAudience] = useState(existing?.audience ?? "");
   const [preferences, setPreferences] = useState(existing?.preferences ?? "");
-  const [duration, setDuration] = useState<number | null>(existing?.durationMinutes ?? null);
-  const [answers, setAnswers] = useState(existing?.clarificationAnswers.map((item) => item.answer) ?? ["", "", ""]);
+  const [additionalContext, setAdditionalContext] = useState(existing?.additionalContext ?? "");
+  const [duration, setDuration] = useState<10 | 15 | 20 | 30 | null>(
+    existing?.durationMinutes === 10 ||
+      existing?.durationMinutes === 15 ||
+      existing?.durationMinutes === 20 ||
+      existing?.durationMinutes === 30
+      ? existing.durationMinutes
+      : null,
+  );
+  const [mode, setMode] = useState<"live" | "demo">(existing?.generationMode ?? "live");
+  const [pendingQuestions, setPendingQuestions] = useState<string[]>(() => {
+    if (existing?.pendingQuestions?.length) return existing.pendingQuestions;
+    if (existing?.pendingClarification) return [...CLARIFICATION_QUESTIONS];
+    return [];
+  });
+  const [answers, setAnswers] = useState<string[]>(() => {
+    const questions = existing?.pendingQuestions?.length
+      ? existing.pendingQuestions
+      : existing?.pendingClarification
+        ? [...CLARIFICATION_QUESTIONS]
+        : [];
+    return questions.map(
+      (question) => existing?.clarificationAnswers.find((item) => item.question === question)?.answer ?? "",
+    );
+  });
   const [screen, setScreen] = useState<"prompt" | "clarify" | "strategy" | "working">(
     existing?.strategy ? "strategy" : existing?.pendingClarification ? "clarify" : "prompt",
   );
-  const [step, setStep] = useState(-1);
   const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState("");
+  const [configured, setConfigured] = useState<boolean | null>(null);
+  const [modelName, setModelName] = useState("");
+  const busyRef = useRef(false);
+
+  useEffect(() => {
+    let cancel = false;
+    strategyStatus()
+      .then((status) => {
+        if (cancel) return;
+        setConfigured(status.configured);
+        setModelName(status.model);
+      })
+      .catch(() => {
+        if (!cancel) setConfigured(false);
+      });
+    return () => {
+      cancel = true;
+    };
+  }, []);
 
   if (campaignId && !existing) {
-    return <p>This demonstration campaign is not stored in this browser.</p>;
+    return <p>This campaign is not stored in this browser.</p>;
   }
 
   const strategy = existing?.strategy ?? null;
@@ -61,11 +88,12 @@ export function CampaignEditor({ campaignId }: { campaignId: string | null }) {
       prompt,
       audience,
       preferences,
+      additionalContext,
       durationMinutes: duration,
-      clarificationAnswers: CLARIFICATION_QUESTIONS.map((question, index) => ({
-        question,
-        answer: answers[index] ?? "",
-      })),
+      generationMode: mode,
+      clarificationRound: existing?.clarificationRound ?? 0,
+      pendingQuestions,
+      clarificationAnswers: existing?.clarificationAnswers ?? [],
       pendingClarification: false,
       strategy: existing?.strategy ?? null,
       publishedGuide: existing?.publishedGuide ?? null,
@@ -74,65 +102,103 @@ export function CampaignEditor({ campaignId }: { campaignId: string | null }) {
     };
   }
 
-  async function generate() {
-    if (!prompt.trim()) return;
-    setScreen("working");
-    for (let index = 0; index < STEPS.length; index += 1) {
-      setStep(index);
-      await wait(380);
-    }
-    const id = existing?.id ?? uid();
-    const answered = answers.some((answer) => answer.trim());
-    const input = {
+  function requestBody(action: StrategyRequest["action"], questionId: string | null = null): StrategyRequest {
+    const round = existing?.clarificationRound ?? 0;
+    return {
+      clientRequestId: uid(),
+      mode,
+      action,
       prompt: prompt.trim(),
-      audience,
-      preferences,
+      audience: audience.trim(),
+      preferences: preferences.trim(),
+      additionalContext: additionalContext.trim(),
       durationMinutes: duration,
-      clarificationAnswers: CLARIFICATION_QUESTIONS.map((question, index) => ({
-        question,
-        answer: answers[index] ?? "",
-      })).filter((item) => item.answer.trim()),
+      clarificationAnswers: pendingQuestions
+        .map((question, index) => ({ question, answer: answers[index]?.trim() ?? "" }))
+        .filter((item) => item.question.trim()),
+      clarificationRound: round > 2 ? 2 : round,
+      proceedAnyway: false,
+      questionId,
+      snapshot: strategy
+        ? {
+            ...strategy,
+            title: strategy.title.slice(0, 160),
+            summary: strategy.summary.slice(0, 1500),
+            audience: strategy.audience.slice(0, 300),
+            scenarioLabel: strategy.scenarioLabel.slice(0, 80),
+            model: strategy.model?.slice(0, 64) ?? null,
+            fitNote: strategy.fitNote?.slice(0, 800) ?? null,
+            objectives: strategy.objectives.slice(0, 8).map((objective) => ({
+              ...objective,
+              text: objective.text.slice(0, 500),
+            })),
+            questions: strategy.questions.slice(0, 12).map((question) => ({
+              ...question,
+              text: question.text.slice(0, 600),
+              rationale: question.rationale.slice(0, 800),
+              followUp: question.followUp.slice(0, 400),
+              clarification: question.clarification.slice(0, 500),
+            })),
+          }
+        : null,
     };
-    if (shouldClarify(prompt, answered)) {
-      saveCampaign(draftCampaign({ id, pendingClarification: true, strategy: null }));
-      setScreen("clarify");
-      if (!campaignId) router.push(`/campaigns/${id}/edit`);
-      return;
-    }
-    const nextStrategy = buildStrategy(input);
-    saveCampaign(draftCampaign({ id, pendingClarification: false, strategy: nextStrategy, clarificationAnswers: input.clarificationAnswers }));
-    setNote(`Scripted strategy ready: ${nextStrategy.questions.length} questions for the ${nextStrategy.scenarioLabel} scenario.`);
-    setScreen("strategy");
-    if (!campaignId) router.push(`/campaigns/${id}/edit`);
   }
 
-  function finishClarification() {
-    if (!existing) return;
-    if (answers.some((answer) => !answer.trim())) return;
-    const clarificationAnswers = CLARIFICATION_QUESTIONS.map((question, index) => ({
-      question,
-      answer: answers[index].trim(),
-    }));
-    const nextStrategy = buildStrategy({
-      prompt: prompt.trim(),
-      audience,
-      preferences,
-      durationMinutes: duration,
-      clarificationAnswers,
-    });
-    saveCampaign({
-      ...existing,
-      prompt: prompt.trim(),
-      audience,
-      preferences,
-      durationMinutes: duration,
-      clarificationAnswers,
-      pendingClarification: false,
-      strategy: nextStrategy,
-      updatedAt: new Date().toISOString(),
-    });
-    setNote(`Scripted strategy ready: ${nextStrategy.questions.length} questions for the ${nextStrategy.scenarioLabel} scenario.`);
-    setScreen("strategy");
+  async function run(action: StrategyRequest["action"], options?: { proceedAnyway?: boolean; questionId?: string }) {
+    if (busyRef.current || !prompt.trim()) return;
+    if (strategy && action === "regenerate-strategy") {
+      const confirmed = window.confirm("Replace the whole strategy? Your edits to this draft will be overwritten.");
+      if (!confirmed) return;
+    }
+    busyRef.current = true;
+    setBusy(action);
+    setError("");
+    if (action === "generate" || action === "regenerate-strategy") setScreen("working");
+    try {
+      const body = requestBody(action, options?.questionId ?? null);
+      if (options?.proceedAnyway) body.proceedAnyway = true;
+      const result = await postStrategy(body);
+      const id = existing?.id ?? uid();
+      if (result.result === "clarification") {
+        const saved = draftCampaign({
+          id,
+          pendingClarification: true,
+          strategy: action === "regenerate-strategy" ? null : (existing?.strategy ?? null),
+          clarificationRound: result.round,
+          pendingQuestions: result.questions,
+          clarificationAnswers: [],
+          generationMode: mode,
+        });
+        saveCampaign(saved);
+        setPendingQuestions(result.questions);
+        setAnswers(result.questions.map(() => ""));
+        setNote(result.reason);
+        setScreen("clarify");
+        if (!campaignId) router.push(`/campaigns/${id}/edit`);
+        return;
+      }
+      const clarificationAnswers = body.clarificationAnswers.filter((item) => item.answer);
+      saveCampaign(
+        draftCampaign({
+          id,
+          pendingClarification: false,
+          strategy: result.strategy,
+          clarificationAnswers,
+          pendingQuestions,
+          generationMode: mode,
+        }),
+      );
+      const source = result.strategy.simulated ? "Scripted demonstration" : `Live research strategist (${result.strategy.model ?? modelName})`;
+      setNote(`${source} returned ${result.strategy.questions.length} questions.`);
+      setScreen("strategy");
+      if (!campaignId) router.push(`/campaigns/${id}/edit`);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The research strategist did not respond. Nothing was saved.");
+      setScreen(strategy ? "strategy" : pendingQuestions.length ? "clarify" : "prompt");
+    } finally {
+      busyRef.current = false;
+      setBusy("");
+    }
   }
 
   function updateStrategy(next: Strategy, message?: string) {
@@ -141,41 +207,62 @@ export function CampaignEditor({ campaignId }: { campaignId: string | null }) {
     if (message) setNote(message);
   }
 
+  const liveLabel = modelName ? `Live AI research strategist (${modelName})` : "Live AI research strategist";
+
   return (
     <div className="space-y-6">
-      <DemoBanner />
+      <DemoBanner>
+        {mode === "demo"
+          ? "Scripted demonstration selected. This strategy is not a live model response."
+          : "Live research strategy uses the server-side model. The participant interview and the results labels stay scripted. A failed live request is not replaced with a scripted strategy."}
+      </DemoBanner>
+      {error ? <p className="rounded-2xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-950">{error}</p> : null}
       <div>
         <p className="text-sm font-semibold uppercase tracking-wide text-accent-dark">Create campaign</p>
         <h1 className="mt-1 font-serif text-4xl">Describe the idea</h1>
         <p className="mt-2 max-w-2xl text-muted">
-          One prompt is enough. Audience, research preferences, and duration are optional. The strategy below is scripted for this course demo.
+          One description is enough. You do not need to list objectives, assumptions, or questions. Audience, preferences, duration, and extra context are optional.
         </p>
       </div>
 
       {screen === "working" ? (
         <Panel>
-          <h2 className="font-serif text-2xl">Simulated strategy workflow</h2>
-          <ol className="mt-4 space-y-2">
-            {STEPS.map((label, index) => (
-              <li key={label} className={index <= step ? "text-ink" : "text-muted"}>
-                {index < step ? "Done" : index === step ? "Working" : "Waiting"} · {label}
-              </li>
-            ))}
-          </ol>
+          <h2 className="font-serif text-2xl">{mode === "demo" ? "Scripted strategy workflow" : "Research strategist"}</h2>
+          <p className="mt-3 text-sm">
+            {mode === "demo"
+              ? "Building a labeled demonstration strategy in this browser."
+              : `Waiting for ${liveLabel}. This is a real request, and it can take a few seconds.`}
+          </p>
         </Panel>
       ) : null}
 
       {screen === "prompt" ? (
         <Panel className="space-y-5">
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-semibold">Strategy source</legend>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="radio" name="mode" checked={mode === "live"} onChange={() => setMode("live")} />
+              <span>{liveLabel}. Question count and objectives come from the model.</span>
+            </label>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="radio" name="mode" checked={mode === "demo"} onChange={() => setMode("demo")} />
+              <span>Scripted demonstration. Uses the fictional Phase 2 scenarios and does not call a model.</span>
+            </label>
+          </fieldset>
+          {mode === "live" && configured === false ? (
+            <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-950">
+              OPENAI_API_KEY is not set on the server. Add it to .env.local and restart `npm run dev`. Generating now will stop with a configuration message instead of inventing a strategy. The scripted demonstration still works.
+            </p>
+          ) : null}
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" type="button" onClick={() => setPrompt(EXAMPLE_PROMPTS.nightshift)}>
-              Night-shift example · 7 questions
+              Night-shift meals example
             </Button>
             <Button variant="secondary" type="button" onClick={() => setPrompt(EXAMPLE_PROMPTS.locker)}>
-              Tool-locker example · 4 questions
+              Tool-locker example
             </Button>
             <Button variant="secondary" type="button" onClick={() => setPrompt(EXAMPLE_PROMPTS.vague)}>
-              Vague example · asks for clarification
+              Vague example
             </Button>
           </div>
           <Field label="Business idea" hint="Write naturally. Separate fields for problem, customer, and assumptions are not required.">
@@ -183,21 +270,25 @@ export function CampaignEditor({ campaignId }: { campaignId: string | null }) {
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}
               rows={8}
+              maxLength={4000}
               className="w-full rounded-2xl border border-line bg-paper px-4 py-3 text-base"
               placeholder="Describe the idea, the problem you believe exists, and anything you already assume."
             />
           </Field>
           <div className="grid gap-4 md:grid-cols-3">
             <Field label="Target audience" hint="Optional">
-              <input value={audience} onChange={(event) => setAudience(event.target.value)} className="w-full rounded-2xl border border-line bg-paper px-4 py-3" />
+              <input value={audience} maxLength={300} onChange={(event) => setAudience(event.target.value)} className="w-full rounded-2xl border border-line bg-paper px-4 py-3" />
             </Field>
-            <Field label="Research preferences" hint="Optional. Mention price or spending to move purchase questions earlier.">
-              <input value={preferences} onChange={(event) => setPreferences(event.target.value)} className="w-full rounded-2xl border border-line bg-paper px-4 py-3" />
+            <Field label="Research preferences" hint="Optional">
+              <input value={preferences} maxLength={500} onChange={(event) => setPreferences(event.target.value)} className="w-full rounded-2xl border border-line bg-paper px-4 py-3" />
             </Field>
-            <Field label="Interview duration" hint="Optional. A shorter time uses fewer questions.">
+            <Field label="Interview duration" hint="Optional. A shorter time asks for fewer questions.">
               <select
                 value={duration ?? ""}
-                onChange={(event) => setDuration(event.target.value ? Number(event.target.value) : null)}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  setDuration(value === "10" || value === "15" || value === "20" || value === "30" ? Number(value) as 10 | 15 | 20 | 30 : null);
+                }}
                 className="w-full rounded-2xl border border-line bg-paper px-4 py-3"
               >
                 <option value="">No preference</option>
@@ -208,8 +299,17 @@ export function CampaignEditor({ campaignId }: { campaignId: string | null }) {
               </select>
             </Field>
           </div>
-          <Button type="button" onClick={generate} disabled={!prompt.trim()}>
-            Generate validation strategy
+          <Field label="Additional context" hint="Optional. Constraints, a location, or a decision you are trying to make.">
+            <textarea
+              value={additionalContext}
+              maxLength={1000}
+              onChange={(event) => setAdditionalContext(event.target.value)}
+              rows={3}
+              className="w-full rounded-2xl border border-line bg-paper px-4 py-3"
+            />
+          </Field>
+          <Button type="button" onClick={() => run("generate")} disabled={!prompt.trim() || Boolean(busy)}>
+            {busy ? "Working" : "Generate validation strategy"}
           </Button>
         </Panel>
       ) : null}
@@ -218,25 +318,38 @@ export function CampaignEditor({ campaignId }: { campaignId: string | null }) {
         <Panel className="space-y-4">
           <h2 className="font-serif text-2xl">A few clarifications</h2>
           <p className="text-sm text-muted">
-            The scripted strategist needs a person, a current behavior, and a decision before it writes the interview. These questions are not a live model.
+            {mode === "demo"
+              ? "The scripted strategist asks the same three questions whenever a sample description is thin."
+              : "The research strategist asked these because the description was missing something specific. This is round " +
+                String(existing?.clarificationRound ?? 1) +
+                " of 2. After two rounds you can continue with labeled assumptions."}
           </p>
-          {CLARIFICATION_QUESTIONS.map((question, index) => (
+          {note ? <p className="text-sm">{note}</p> : null}
+          {pendingQuestions.map((question, index) => (
             <Field key={question} label={question}>
               <textarea
-                value={answers[index]}
+                value={answers[index] ?? ""}
                 onChange={(event) => {
                   const next = [...answers];
                   next[index] = event.target.value;
                   setAnswers(next);
                 }}
                 rows={3}
+                maxLength={800}
                 className="w-full rounded-2xl border border-line bg-paper px-4 py-3"
               />
             </Field>
           ))}
           <div className="flex flex-wrap gap-2">
-            <Button type="button" onClick={finishClarification} disabled={answers.some((answer) => !answer.trim()) || !existing}>
-              Continue to scripted strategy
+            <Button
+              type="button"
+              onClick={() => run("generate")}
+              disabled={answers.some((answer) => !answer?.trim()) || !existing || Boolean(busy)}
+            >
+              {mode === "demo" ? "Continue to scripted strategy" : "Continue to research strategy"}
+            </Button>
+            <Button variant="secondary" type="button" onClick={() => run("generate", { proceedAnyway: true })} disabled={!existing || Boolean(busy)}>
+              Continue with labeled assumptions
             </Button>
             <Button variant="ghost" type="button" onClick={() => setScreen("prompt")}>
               Edit the description
@@ -250,29 +363,13 @@ export function CampaignEditor({ campaignId }: { campaignId: string | null }) {
           campaignId={existing?.id ?? ""}
           strategy={strategy}
           note={note}
+          busy={Boolean(busy)}
+          mode={mode}
           onChange={updateStrategy}
-          onRegenerateQuestions={() => {
-            if (!existing) return;
-            const next = regenerateQuestions(strategy, {
-              prompt: existing.prompt,
-              audience: existing.audience,
-              preferences: existing.preferences,
-              durationMinutes: existing.durationMinutes,
-              clarificationAnswers: existing.clarificationAnswers,
-            });
-            updateStrategy(next, "Replaced the guide with another scripted question set. This was not a live model call.");
-          }}
-          onRegenerateObjectives={() => {
-            if (!existing) return;
-            const next = regenerateObjectives(strategy, {
-              prompt: existing.prompt,
-              audience: existing.audience,
-              preferences: existing.preferences,
-              durationMinutes: existing.durationMinutes,
-              clarificationAnswers: existing.clarificationAnswers,
-            });
-            updateStrategy(next, "Restored the scripted objectives for this scenario.");
-          }}
+          onRegenerateStrategy={() => run("regenerate-strategy")}
+          onRegenerateQuestions={() => run("regenerate-questions")}
+          onRegenerateObjectives={() => run("regenerate-objectives")}
+          onRegenerateQuestion={(questionId) => run("regenerate-question", { questionId })}
           onEditPrompt={() => setScreen("prompt")}
         />
       ) : null}
@@ -284,28 +381,39 @@ function StrategyEditor({
   campaignId,
   strategy,
   note,
+  busy,
+  mode,
   onChange,
+  onRegenerateStrategy,
   onRegenerateQuestions,
   onRegenerateObjectives,
+  onRegenerateQuestion,
   onEditPrompt,
 }: {
   campaignId: string;
   strategy: Strategy;
   note: string;
+  busy: boolean;
+  mode: "live" | "demo";
   onChange: (strategy: Strategy, message?: string) => void;
+  onRegenerateStrategy: () => void;
   onRegenerateQuestions: () => void;
   onRegenerateObjectives: () => void;
+  onRegenerateQuestion: (questionId: string) => void;
   onEditPrompt: () => void;
 }) {
   const uncovered = strategy.objectives.filter(
     (objective) => !strategy.questions.some((question) => question.objectiveKey === objective.key),
   );
+  const sourceLabel = strategy.simulated
+    ? `Scripted demonstration · ${strategy.scenarioLabel}`
+    : `Live AI strategy${strategy.model ? ` · ${strategy.model}` : ""}`;
   return (
     <div className="space-y-5">
       <Panel className="space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="text-sm font-semibold text-accent-dark">Scripted strategy · {strategy.scenarioLabel}</p>
+            <p className="text-sm font-semibold text-accent-dark">{sourceLabel}</p>
             <h2 className="font-serif text-3xl">{strategy.title}</h2>
           </div>
           <p className="rounded-2xl bg-chip px-4 py-3 text-sm">
@@ -315,10 +423,17 @@ function StrategyEditor({
           </p>
         </div>
         <p>{strategy.summary}</p>
+        <p className="text-sm text-muted">
+          Founder-provided means the founder wrote it. It is not customer evidence. AI-inferred means the strategist added it.
+          Suggested replies in the participant interview are still scripted.
+        </p>
         {strategy.fitNote ? <p className="text-sm text-mixed">{strategy.fitNote}</p> : null}
         {note ? <p className="text-sm text-pine">{note}</p> : null}
         <p className="text-sm text-muted">Audience: {strategy.audience}</p>
         <SourceBadge source={strategy.audienceSource} />
+        <Button variant="secondary" type="button" onClick={onRegenerateStrategy} disabled={busy}>
+          {mode === "demo" ? "Regenerate scripted strategy" : "Regenerate full strategy"}
+        </Button>
       </Panel>
 
       <div className="grid gap-4 md:grid-cols-2">
@@ -337,13 +452,14 @@ function StrategyEditor({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="font-serif text-2xl">Research objectives</h3>
           <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" type="button" onClick={onRegenerateObjectives}>
+            <Button variant="secondary" type="button" onClick={onRegenerateObjectives} disabled={busy}>
               Regenerate objectives
             </Button>
             <Button
               variant="secondary"
               type="button"
               onClick={() => onChange(withObjectives(strategy, [...strategy.objectives, blankObjective()]))}
+              disabled={busy}
             >
               Add objective
             </Button>
@@ -369,6 +485,7 @@ function StrategyEditor({
             <Button
               variant="danger"
               type="button"
+              disabled={busy}
               onClick={() =>
                 onChange(withObjectives(strategy, strategy.objectives.filter((item) => item.id !== objective.id)))
               }
@@ -388,12 +505,13 @@ function StrategyEditor({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="font-serif text-2xl">Interview guide</h3>
           <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" type="button" onClick={onRegenerateQuestions}>
+            <Button variant="secondary" type="button" onClick={onRegenerateQuestions} disabled={busy}>
               Regenerate questions
             </Button>
             <Button
               variant="secondary"
               type="button"
+              disabled={busy || strategy.objectives.length === 0}
               onClick={() =>
                 onChange(
                   withQuestions(strategy, [
@@ -402,7 +520,6 @@ function StrategyEditor({
                   ]),
                 )
               }
-              disabled={strategy.objectives.length === 0}
             >
               Add question
             </Button>
@@ -412,14 +529,27 @@ function StrategyEditor({
           <article key={question.id} className="space-y-3 rounded-2xl border border-line p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-semibold">Question {index + 1}</p>
-              <div className="flex gap-2">
-                <Button variant="ghost" type="button" disabled={index === 0} onClick={() => onChange(withQuestions(strategy, moveItem(strategy.questions, index, -1)))}>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="ghost" type="button" disabled={busy || index === 0} onClick={() => onChange(withQuestions(strategy, moveItem(strategy.questions, index, -1)))}>
                   Move up
                 </Button>
-                <Button variant="ghost" type="button" disabled={index === strategy.questions.length - 1} onClick={() => onChange(withQuestions(strategy, moveItem(strategy.questions, index, 1)))}>
+                <Button
+                  variant="ghost"
+                  type="button"
+                  disabled={busy || index === strategy.questions.length - 1}
+                  onClick={() => onChange(withQuestions(strategy, moveItem(strategy.questions, index, 1)))}
+                >
                   Move down
                 </Button>
-                <Button variant="danger" type="button" onClick={() => onChange(withQuestions(strategy, strategy.questions.filter((item) => item.id !== question.id)))}>
+                <Button variant="secondary" type="button" disabled={busy} onClick={() => onRegenerateQuestion(question.id)}>
+                  Regenerate
+                </Button>
+                <Button
+                  variant="danger"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onChange(withQuestions(strategy, strategy.questions.filter((item) => item.id !== question.id)))}
+                >
                   Remove
                 </Button>
               </div>

@@ -48,7 +48,11 @@ export function ReviewShare({ campaignId }: { campaignId: string }) {
 
   return (
     <div className="space-y-6">
-      <DemoBanner />
+      <DemoBanner>
+        {strategy.simulated
+          ? "Scripted demonstration strategy. Publishing stores it in this browser. The interview and the insight labels are not live model output."
+          : `Live AI research strategy${strategy.model ? ` from ${strategy.model}` : ""}. Publishing stores this guide in the browser. The participant interview and the insight labels stay scripted, and this page does not invent customer quotes.`}
+      </DemoBanner>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-sm font-semibold uppercase tracking-wide text-accent-dark">Review & Share</p>
@@ -64,8 +68,8 @@ export function ReviewShare({ campaignId }: { campaignId: string }) {
           Audience: {strategy.audience} <SourceBadge source={strategy.audienceSource} />
         </p>
         <p className="text-sm">
-          {strategy.questions.length} approved questions · about {strategy.estimatedMinutes} minutes · scripted{" "}
-          {strategy.scenarioLabel} scenario
+          {strategy.questions.length} approved questions · about {strategy.estimatedMinutes} minutes ·{" "}
+          {strategy.simulated ? `scripted ${strategy.scenarioLabel}` : `live AI strategy${strategy.model ? ` · ${strategy.model}` : ""}`}
         </p>
       </Panel>
       <Panel>
@@ -97,7 +101,7 @@ export function ReviewShare({ campaignId }: { campaignId: string }) {
       <Panel className="space-y-4">
         <h2 className="font-serif text-2xl">{published ? "Demonstration link" : "Publish demonstration campaign"}</h2>
         <p className="text-sm text-muted">
-          Publishing saves this guide for new participants and adds scripted sample transcripts so the results page can show evidence labels. Nothing is sent to a model or a database.
+          Publishing saves this guide for new participants. A scripted demonstration can include sample transcripts. A live strategy does not add fictional customer quotes. Nothing is sent to a database.
         </p>
         <Button type="button" onClick={publish}>
           {published ? "Update published guide" : "Publish demonstration campaign"}

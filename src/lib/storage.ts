@@ -4,6 +4,24 @@ export const STORAGE_KEY = "cvp-demo-v1";
 
 const EMPTY: DemoStore = { campaigns: [], sessions: [] };
 
+function normalizeCampaign(campaign: Campaign): Campaign {
+  const strategy = campaign.strategy
+    ? {
+        ...campaign.strategy,
+        simulated: campaign.strategy.simulated !== false,
+        model: campaign.strategy.model ?? null,
+      }
+    : null;
+  return {
+    ...campaign,
+    additionalContext: campaign.additionalContext ?? "",
+    generationMode: campaign.generationMode === "live" ? "live" : "demo",
+    clarificationRound: campaign.clarificationRound ?? 0,
+    pendingQuestions: Array.isArray(campaign.pendingQuestions) ? campaign.pendingQuestions : [],
+    strategy,
+  };
+}
+
 let memory: DemoStore = EMPTY;
 let hydrated = false;
 const listeners = new Set<() => void>();
@@ -20,7 +38,10 @@ function hydrate() {
     if (!raw) return;
     const parsed = JSON.parse(raw) as DemoStore;
     if (Array.isArray(parsed.campaigns) && Array.isArray(parsed.sessions)) {
-      memory = parsed;
+      memory = {
+        sessions: parsed.sessions,
+        campaigns: parsed.campaigns.map(normalizeCampaign),
+      };
     }
   } catch {
     memory = EMPTY;

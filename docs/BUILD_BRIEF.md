@@ -1,6 +1,6 @@
 # Build Brief
 
-**Status:** In progress. Prompt 1A requirements are approved and are core V1 behavior. Phase 2 implements them as a scripted local demonstration. Live model calls, Supabase, and deployment are not started. Later prompts may extend this brief.
+**Status:** In progress. Prompt 1A requirements are approved and are core V1 behavior. Phase 3 connects strategy generation to a server-side OpenAI model. Interviews, evidence labels, Supabase, and deployment stay simulated or unstarted. Later prompts may extend this brief.
 
 **Course:** University of Texas at Austin, Vibe Coding, Assignment 1
 

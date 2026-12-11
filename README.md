@@ -22,10 +22,12 @@ The public repository is a course submission. Demonstration content uses fiction
 ## Stack
 
 - Next.js 16, React 19, TypeScript, and Tailwind CSS
-- Browser storage for the Phase 2 demonstration
-- Planned later: server-side OpenAI calls and Supabase persistence
+- OpenAI Responses API on the server for the research strategist, using structured outputs and Zod
+- Default model `gpt-6.1-terra`, overridable with `OPENAI_MODEL`
+- Browser storage for campaigns and interviews
+- Supabase is planned and not connected
 
-Phase 2 does not call a live model and does not connect to a database. Strategy generation, the interview, and the insight labels are scripted and labeled as a simulation.
+The participant interview and the results labels are still scripted. A failed live strategy request is not replaced with a scripted strategy. Scripted output is available only when you choose **Scripted demonstration**.
 
 ## Run the demonstration
 
@@ -36,11 +38,23 @@ npm run dev
 
 Open http://localhost:3000.
 
-On Create Campaign, use the example buttons:
+Create Campaign defaults to the live research strategist. Without `OPENAI_API_KEY`, that button stops with a configuration message. Choose **Scripted demonstration** to use the fictional scenarios without a model:
 
 - Night-shift meals drafts 7 questions.
 - Tool-lending locker drafts 4 questions.
-- The vague productivity sentence asks clarification questions before a 5-question guide.
+- A 10-minute preference shortens the night-shift guide to 3 questions.
+- The vague productivity sentence asks three predetermined clarification questions.
+
+### API key
+
+OpenAI API usage is billed separately from a ChatGPT subscription. Add a payment method or credits in the OpenAI platform before generating a live strategy. One strategy is usually about one or two cents on `gpt-6.1-terra`, and a response that fails validation is retried once. Do not paste the key into chat, GitHub, or these docs.
+
+1. Create an API key in the OpenAI platform.
+2. Copy `.env.example` to `.env.local` in the project root.
+3. Set `OPENAI_API_KEY` to that key. Leave `OPENAI_MODEL=gpt-6.1-terra` unless you want a different model id.
+4. Stop the dev server and start it again with `npm run dev`. Next.js reads `.env.local` at startup.
+5. Open Create Campaign. The live option should name the model, and a fictional idea should return a strategy or idea-specific clarification questions.
+6. Watch spend in the OpenAI usage dashboard. The app stores responses with `store: false` and limits live calls to 12 per 10 minutes in this process.
 
 Checks:
 
@@ -72,11 +86,12 @@ Requirements: [docs/BUILD_BRIEF.md](docs/BUILD_BRIEF.md). Architecture and run n
 
 ## Current development status
 
-**Phase 2 complete as a local demo.** The founder, participant, and results screens work in the browser with fictional scenarios.
+**Phase 3 adds a live research strategist.** Create Campaign can call OpenAI on the server. Campaigns still stay in the browser.
 
-Not started:
+Still scripted or not started:
 
-- Live OpenAI API calls
+- Participant interviews, suggested replies, and follow-up lines
+- Evidence classifications and insight summaries
 - Supabase authentication and database storage
 - Public deployment
 

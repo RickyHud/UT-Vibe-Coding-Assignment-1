@@ -22,7 +22,7 @@ export function ResultsView({ campaignId }: { campaignId: string }) {
   return (
     <div className="space-y-6">
       <DemoBanner>
-        Simulated research insights. Classifications use a fixed demonstration rule on scripted sample quotes and any interview saved in this browser. They are not live AI analysis and they are not actual customer findings. A handful of interviews does not validate the business idea.
+        Simulated research insights. Classifications use a fixed demonstration rule on scripted sample quotes and any interview saved in this browser. They are not live AI analysis and they are not actual customer findings. A live research strategy does not turn these labels into customer evidence. A handful of interviews does not validate the business idea.
       </DemoBanner>
       <div>
         <p className="text-sm font-semibold uppercase tracking-wide text-accent-dark">Results & Insights</p>

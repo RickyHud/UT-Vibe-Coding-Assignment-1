@@ -9,7 +9,7 @@ export default function FounderLayout({ children }: { children: ReactNode }) {
           <Link href="/" className="font-serif text-2xl">
             Customer Validation
           </Link>
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted">Phase 2 · local demo</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted">Phase 3 · local demo</p>
         </div>
       </header>
       <main className="mx-auto w-full max-w-5xl px-4 py-8">{children}</main>
