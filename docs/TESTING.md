@@ -1,75 +1,48 @@
 # Testing
 
-**Status:** Test strategy updated for Prompt 1A. No application exists yet, so no tests have been run. Issues, fixes, and results will be recorded here once implementation starts.
+**Status:** Phase 2 checks were run on December 11, 2026. No live model or database was involved.
 
-The requirements under test are in [BUILD_BRIEF.md](BUILD_BRIEF.md).
+## Commands
 
-## What must be tested
+| Command | Result |
+| --- | --- |
+| `npm run typecheck` | Passed |
+| `npm run lint` | Passed |
+| `npm run build` | Passed. Next.js 16.5.1 produced the dashboard, create, edit, review, results, and interview routes. |
 
-### Create Campaign
+The production build was run after the last code changes to the scripted scenarios and interview copy.
 
-- A founder can create a campaign from one natural-language prompt without filling separate required fields for problem, solution, customer, assumption, or learning goal.
-- Optional research preferences, target audience, and interview duration can be set or left empty.
-- Empty optional controls still allow strategy generation.
-- The saved campaign retains the prompt text and any optional controls exactly as entered.
-- A vague or incomplete prompt produces clarification questions, and the final objectives and interview questions are not generated until the founder answers them.
-- A prompt that already contains the needed detail can proceed without unnecessary clarification.
-- The analysis labels founder-provided facts and AI-inferred assumptions separately.
-- The founder can edit, remove, add, and regenerate objectives, and the question guide stays consistent with the objectives that remain.
-- The founder can edit, add, remove, reorder, and regenerate questions.
-- Each question shows a rationale and one associated research objective.
-- Two campaigns with different complexity, objective counts, or duration preferences can receive different question counts.
-- Generated questions stay within the preferred duration when one was provided.
-- The recommended count is small enough to limit fatigue and still covers the important objectives.
-- Question text does not assume the product is wanted, and it favors real behavior, problems, existing alternatives, and purchasing decisions over generic, repetitive, hypothetical, or leading prompts.
+## Browser walkthrough
 
-### Review & Share
+Local server: http://localhost:3000. Data stayed in the browser.
 
-- The screen shows the idea summary, target audience, assumptions, objectives, question count, estimated duration, and the ordered guide with rationale and objective links.
-- The founder can return to Create Campaign and change the guide before publishing.
-- Publishing produces a working share link and a QR code that opens the same participant interview.
-- A participant who already started keeps the guide from when they started. A later edit does not rewrite that session.
-- The link and QR code do not expose API keys or other participants' responses.
+| Flow | Result |
+| --- | --- |
+| Empty dashboard, then Create Campaign | Passed. Counts started at zero. |
+| Night-shift example | Passed. Simulated workflow, then 7 questions, about 22 minutes. Founder-provided facts and AI-inferred assumptions were labeled. |
+| Edit and reorder | Passed. Moving the first question down changed the guide. Review & Share showed the new order. |
+| Publish, copy link, QR code | Passed. The link was `http://localhost:3000/i/...`. An SVG QR code rendered. |
+| Participant interview | Passed. Suggested reply filled the composer. Sending it produced a scripted follow-up. Clarification returned a neutral explanation. Skip advanced the guide. Skipping the rest reached Interview complete. |
+| Early exit | Passed. Start another demonstration, then End interview, then Confirm end, showed Interview ended early. |
+| Results | Passed. Total, completed, and incomplete counts updated. Scripted samples (Riley Chen and Jordan Patel) were labeled fictional. The browser transcript was labeled separately. Limitations said the set does not validate the idea. |
+| Vague example | Passed. "I want to build an app that helps people be more productive." stopped for three clarification questions. After answers, the focus-booth scenario showed 5 questions and about 16 minutes. |
+| Tool-locker example | Passed. 4 questions and about 12 minutes. |
+| Dashboard after those campaigns | Passed. Drafts and the published night-shift campaign were listed with interview counts. |
+| Narrow layout | Passed. At a 390px-wide viewport the dashboard stats stacked, and the interview used a single chat column with left and right bubbles. |
 
-### Adaptive interview
-
-- The interviewer can ask a follow-up that depends on the previous answer.
-- It does not ask a guide question again after that topic has been answered sufficiently.
-- It spends remaining time on objectives that still lack evidence.
-- Suggested responses are neutral. The participant can submit their own words instead, and can expand a suggestion.
-- The participant can ask what a question means and receive a clarification that does not point them at a desired answer.
-- The interview stops when the participant chooses to stop.
-- The interview also stops when the configured time is reached or when the objectives have enough evidence, whichever comes first.
-- The transcript records answers as evidence. It does not record the idea as validated.
-
-### Research analysis
-
-- Each assumption is classified as supported, contradicted, mixed, or insufficient.
-- Every classification cites participant responses stored for that campaign.
-- An objective that was discussed is still marked insufficient when the answers do not bear on the assumption.
-- Mixed answers are not collapsed into support.
-- The report states that a limited number of interviews is not definitive validation.
-- A campaign with no completed interviews does not show supportive findings.
-
-### Privacy and public demo
-
-- Environment files, provider keys, and local databases are not committed.
-- Public pages and sample campaigns use fictional businesses and fictional participants.
-- The repository and demo do not name a real startup or include real customer information.
-
-## How tests will be run
-
-Once the application exists:
-
-- Automated tests cover campaign persistence, the clarification gate, objective and question editing, guide snapshots, citation presence, and the rule that evidence is not stored as "idea validated."
-- Model output used in automated tests comes from fixtures or a fake strategist, so tests do not require a live provider key and do not spend tokens.
-- Manual reviews, on desktop and on a phone-sized viewport, judge whether questions are specific, non-leading, and appropriate in number. Those judgments are written in the results log below.
-- Share-link and QR checks are done by opening the published interview in a clean browser session.
+Desktop width was used for the full create, publish, interview, and results path. The narrow viewport was checked on the dashboard and the completed interview.
 
 ## Issue log
 
-No issues yet. Implementation has not started.
-
 | ID | Area | Issue | Fix | Result |
 | --- | --- | --- | --- | --- |
-| — | — | — | — | — |
+| 1 | Results copy | The limitations line said "1 browser interviews". | Use the singular when the count is 1. | Fixed in `results-view.tsx`. Not re-checked in the browser after the text change. |
+| 2 | Evidence labels | The first night-shift samples mixed supporting and contradicting quotes on every assumption, so the screen could not show a clean Supports or Contradicts label. | Sample quotes for the meal questions now agree, and the change questions now both contradict the locker assumption. Price quotes stay mixed. The tool-locker pay question stays uncertain. | Fixed in `scenarios.ts`. Not re-checked in the browser. A campaign created before this change keeps its old stored samples until it is published again. |
+
+## Not tested
+
+- Live OpenAI responses. Phase 2 does not call a model.
+- Supabase authentication or a hosted database.
+- Production deployment.
+- Copy-to-clipboard permission denial.
+- A second browser profile. Storage is per browser.

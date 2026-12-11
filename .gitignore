@@ -38,6 +38,7 @@ out/
 .parcel-cache/
 .vite/
 *.tsbuildinfo
+next-env.d.ts
 *.local
 
 # Test and coverage artifacts

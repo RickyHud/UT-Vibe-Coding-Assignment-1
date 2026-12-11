@@ -1,6 +1,6 @@
 # Build Brief
 
-**Status:** In progress. Prompt 1A requirements are approved and are core V1 behavior. Application development has not started. Later prompts may extend this brief.
+**Status:** In progress. Prompt 1A requirements are approved and are core V1 behavior. Phase 2 implements them as a scripted local demonstration. Live model calls, Supabase, and deployment are not started. Later prompts may extend this brief.
 
 **Course:** University of Texas at Austin, Vibe Coding, Assignment 1
 
