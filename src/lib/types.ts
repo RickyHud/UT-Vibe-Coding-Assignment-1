@@ -34,6 +34,8 @@ export type Objective = {
 export type Suggestion = {
   text: string;
   stance: Stance;
+  /** Used instead of the question follow-up when the participant selects this reply. */
+  followUp?: string;
 };
 
 export type SampleAnswer = {
@@ -47,8 +49,11 @@ export type GuideQuestion = {
   text: string;
   rationale: string;
   objectiveKey: string;
+  /** Empty means this question has no automatic follow-up. */
   followUp: string;
   clarification: string;
+  /** When true, suggestion buttons toggle and can be combined. Other campaigns stay single-select. */
+  allowMultiple?: boolean;
   suggestions: Suggestion[];
   samples: SampleAnswer[];
 };

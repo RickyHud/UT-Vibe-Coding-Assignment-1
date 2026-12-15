@@ -69,3 +69,18 @@ The scripted path still shows different objectives and question counts for the n
 ## Still simulated
 
 Participant interviews, suggested replies, follow-ups, sample transcripts, and evidence classifications. Supabase and deployment were not tested.
+
+## Prompt 3A — December 14, 2026
+
+The OpenAI API is not configured on this machine. `.env.local` exists and is gitignored. `OPENAI_API_KEY` is empty. No live model request was sent, and the configured model was not called.
+
+| Check | Result |
+| --- | --- |
+| `npm run typecheck` | Passed |
+| `npm run lint` | Passed |
+| `npm run build` | Passed. Next.js loaded `.env.local` and did not print a key. |
+| `npx tsx scripts/phase3-checks.ts` | Passed, including a multi-select follow-up check and a question that moves on when the follow-up is blank |
+
+A private founder-written campaign was saved in this browser only. It was not committed, and its business description was not sent to a model. In the interview preview: a single suggestion with no follow-up advanced to the next question; two suggestions stayed selected together; the matching follow-up appeared; Skip left that follow-up; Ask for clarification returned the question's clarification. The guide remained editable in Create Campaign. Regenerating a guide that uses multiple selections or custom follow-ups now asks for confirmation before replacing it.
+
+Live strategy generation, live clarification, and live question regeneration were not run. Phase 3 is not fully verified until an API key is saved locally and one fictional idea is sent through the live strategist.

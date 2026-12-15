@@ -28,15 +28,45 @@ function participant(text: string): ChatMessage {
   return { id: uid(), role: "participant", text };
 }
 
+function linesOf(text: string): string[] {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
 export function stanceForText(question: GuideQuestion, text: string): Stance {
-  const trimmed = text.trim();
-  const match = question.suggestions.find((suggestion) => suggestion.text === trimmed);
-  if (match) return match.stance;
-  const expanded = question.suggestions.find(
-    (suggestion) => trimmed.includes(suggestion.text) && trimmed.length > suggestion.text.length,
+  const lines = linesOf(text);
+  const stances = lines
+    .map((line) => {
+      const match = question.suggestions.find((suggestion) => suggestion.text === line);
+      if (match) return match.stance;
+      const expanded = question.suggestions.find(
+        (suggestion) => line.includes(suggestion.text) && line.length > suggestion.text.length,
+      );
+      return expanded?.stance;
+    })
+    .filter((stance): stance is Stance => Boolean(stance));
+  if (stances.length === 0) return text.trim().length >= 40 ? "mixed" : "neutral";
+  return new Set(stances).size === 1 ? stances[0] : "mixed";
+}
+
+function snippet(text: string): string {
+  const cleaned = text.replace(/[.?!]+$/g, "").replace(/\s+/g, " ").trim();
+  return cleaned.length > 80 ? `${cleaned.slice(0, 77)}…` : cleaned;
+}
+
+/** A blank question follow-up means move on. A selected suggestion can supply its own follow-up. */
+export function resolveFollowUp(question: GuideQuestion, text: string): string | null {
+  const lines = linesOf(text);
+  const matched = question.suggestions.find(
+    (suggestion) =>
+      suggestion.followUp &&
+      lines.some((line) => line === suggestion.text || line.startsWith(`${suggestion.text} `)),
   );
-  if (expanded) return expanded.stance;
-  return trimmed.length >= 40 ? "mixed" : "neutral";
+  const template = matched?.followUp ?? question.followUp;
+  if (!template.trim()) return null;
+  return template.replaceAll("{answer}", snippet(text));
 }
 
 export function createLiveSession(
@@ -96,9 +126,7 @@ export function sendAnswer(session: InterviewSession, text: string): InterviewSe
   const messages = [...session.messages, participant(trimmed)];
   if (session.phase === "asking") {
     const stance = stanceForText(question, trimmed);
-    const cleaned = trimmed.replace(/[.?!]+$/g, "");
-    const snippet = cleaned.length > 80 ? `${cleaned.slice(0, 77)}…` : cleaned;
-    const followUp = question.followUp.replace("{answer}", snippet);
+    const followUp = resolveFollowUp(question, trimmed);
     const answers: AnswerRecord[] = [
       ...session.answers,
       {
@@ -111,6 +139,7 @@ export function sendAnswer(session: InterviewSession, text: string): InterviewSe
         skipped: false,
       },
     ];
+    if (!followUp) return goNext(session, messages, answers);
     return {
       ...session,
       messages: [...messages, interviewer(followUp)],

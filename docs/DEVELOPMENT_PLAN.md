@@ -67,7 +67,7 @@ The live model asks 1–3 questions only when it cannot tell who the customer is
 
 ## What stays scripted
 
-Participant interviews, suggested replies, follow-ups, sample transcripts, and evidence labels. Live questions receive neutral scripted suggestion buttons so the existing interview screen still runs. Those buttons are labeled as scripted. Live strategies do not add fictional customer quotes.
+Participant interviews, suggested replies, follow-ups, sample transcripts, and evidence labels. Live questions receive neutral scripted suggestion buttons so the existing interview screen still runs. Those buttons are labeled as scripted. A question can opt into multiple selections, and a suggestion can carry its own follow-up. Other campaigns stay single-select, and a blank follow-up moves the interview on. Live strategies do not add fictional customer quotes.
 
 ## Folder map
 

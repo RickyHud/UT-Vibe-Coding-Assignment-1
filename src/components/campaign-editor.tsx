@@ -146,8 +146,15 @@ export function CampaignEditor({ campaignId }: { campaignId: string | null }) {
 
   async function run(action: StrategyRequest["action"], options?: { proceedAnyway?: boolean; questionId?: string }) {
     if (busyRef.current || !prompt.trim()) return;
-    if (strategy && action === "regenerate-strategy") {
-      const confirmed = window.confirm("Replace the whole strategy? Your edits to this draft will be overwritten.");
+    const founderWritten = strategy?.questions.some(
+      (question) => question.allowMultiple || question.suggestions.some((suggestion) => suggestion.followUp),
+    );
+    if (strategy && (action === "regenerate-strategy" || founderWritten)) {
+      const confirmed = window.confirm(
+        action === "generate" || action === "regenerate-strategy"
+          ? "Replace the whole strategy? Your edits to this draft will be overwritten."
+          : "Replace founder-written questions stored in this browser?",
+      );
       if (!confirmed) return;
     }
     busyRef.current = true;

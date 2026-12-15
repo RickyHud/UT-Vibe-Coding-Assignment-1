@@ -6,8 +6,9 @@ import { liveKeyReady } from "@/lib/ai/config";
 import { claimRequest, resetGuards } from "@/lib/ai/guard";
 import { STRATEGIST_INSTRUCTIONS } from "@/lib/ai/instructions";
 import { strategistDecisionSchema } from "@/lib/ai/schemas";
-import { buildStrategy } from "@/lib/scenarios";
-import { EXAMPLE_PROMPTS } from "@/lib/scenarios";
+import { createLiveSession, resolveFollowUp, sendAnswer } from "@/lib/interview";
+import { buildStrategy, EXAMPLE_PROMPTS } from "@/lib/scenarios";
+import type { GuideQuestion } from "@/lib/types";
 
 function decision(overrides: Record<string, unknown> = {}) {
   return {
@@ -152,6 +153,32 @@ export function runLocalChecks(): string[] {
   const schema = format.schema as { type?: string; required?: string[] };
   check("schema-object", schema.type === "object");
   check("schema-required", Array.isArray(schema.required) && schema.required.includes("kind") && schema.required.includes("questions"));
+  const multiQuestion: GuideQuestion = {
+    id: "q1",
+    text: "Which of these have you used?",
+    rationale: "Allows more than one current tool.",
+    objectiveKey: "tools",
+    followUp: "",
+    clarification: "Name whatever you actually use.",
+    allowMultiple: true,
+    suggestions: [
+      { text: "A paper list", stance: "neutral" },
+      { text: "A software tool", stance: "neutral", followUp: "What do you use that tool for?" },
+    ],
+    samples: [],
+  };
+  const nextQuestion: GuideQuestion = { ...multiQuestion, id: "q2", text: "What happened next?" };
+  check("no-default-follow-up", resolveFollowUp(multiQuestion, "A paper list") === null);
+  check(
+    "suggestion-follow-up",
+    resolveFollowUp(multiQuestion, "A software tool") === "What do you use that tool for?",
+  );
+  const started = createLiveSession("campaign", [multiQuestion, nextQuestion]);
+  const skippedFollowUp = sendAnswer(started, "A paper list");
+  check("skip-empty-follow-up", skippedFollowUp.phase === "asking" && skippedFollowUp.questionIndex === 1);
+  const withFollowUp = sendAnswer(started, "A software tool");
+  check("keeps-conditional-follow-up", withFollowUp.phase === "followup" && withFollowUp.messages.at(-1)?.text === "What do you use that tool for?");
+
   check("instructions-untrusted", STRATEGIST_INSTRUCTIONS.includes("untrusted"));
   check("instructions-no-key-value", !/sk-[a-zA-Z0-9]{10,}/.test(STRATEGIST_INSTRUCTIONS));
 

@@ -53,7 +53,10 @@ export const strategySnapshotSchema = z.object({
         objectiveKey: z.string().max(40),
         followUp: z.string().max(400),
         clarification: z.string().max(500),
-        suggestions: z.array(z.object({ text: z.string().max(400), stance })).max(6),
+        allowMultiple: z.boolean().optional(),
+        suggestions: z
+          .array(z.object({ text: z.string().max(400), stance, followUp: z.string().max(400).optional() }))
+          .max(12),
         samples: z
           .array(z.object({ participantLabel: z.string().max(80), text: z.string().max(500), stance }))
           .max(4),

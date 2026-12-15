@@ -72,6 +72,8 @@ export function InterviewApp() {
 
   const question = session.guide[session.questionIndex];
   const active = session.status === "in_progress";
+  const asking = session.phase === "asking";
+  const multi = Boolean(question?.allowMultiple);
   const fraction = session.guide.length
     ? Math.min(1, (session.questionIndex + (session.phase === "followup" ? 0.5 : session.phase === "asking" ? 0.15 : 1)) / session.guide.length)
     : 0;
@@ -145,20 +147,32 @@ export function InterviewApp() {
             commit(sendAnswer(session, draft), true);
           }}
         >
-          <div className="flex gap-2 overflow-x-auto pb-1">
-            {question.suggestions.map((suggestion) => (
-              <button
-                key={suggestion.text}
-                type="button"
-                onClick={() => setDraft(suggestion.text)}
-                className="shrink-0 rounded-full border border-line bg-chip px-3 py-2 text-left text-xs"
-              >
-                {suggestion.text}
-              </button>
-            ))}
-          </div>
+          {asking ? (
+            <div className="flex flex-wrap gap-2">
+              {multi ? <p className="w-full text-xs text-muted">Select every option that fits.</p> : null}
+              {question.suggestions.map((suggestion) => {
+                const selected = draft
+                  .split("\n")
+                  .map((line) => line.trim())
+                  .includes(suggestion.text);
+                return (
+                  <button
+                    key={suggestion.text}
+                    type="button"
+                    aria-pressed={multi ? selected : undefined}
+                    onClick={() => setDraft(toggleSuggestion(draft, suggestion.text, multi))}
+                    className={`rounded-full border px-3 py-2 text-left text-xs ${selected && multi ? "border-ink bg-ink text-white" : "border-line bg-chip"}`}
+                  >
+                    {suggestion.text}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="text-xs text-muted">Answer the follow-up in your own words, or skip it.</p>
+          )}
           <label className="block text-xs font-semibold text-muted" htmlFor="reply">
-            Edit a suggestion or write your own reply
+            {multi && asking ? "Edit the selected replies or add your own" : "Edit a suggestion or write your own reply"}
           </label>
           <textarea
             id="reply"
@@ -191,6 +205,16 @@ export function InterviewApp() {
       ) : null}
     </div>
   );
+}
+
+function toggleSuggestion(draft: string, text: string, multi: boolean): string {
+  if (!multi) return text;
+  const lines = draft
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const next = lines.includes(text) ? lines.filter((line) => line !== text) : [...lines, text];
+  return next.join("\n");
 }
 
 function FinishCard({
