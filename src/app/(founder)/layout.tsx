@@ -5,14 +5,13 @@ export default function FounderLayout({ children }: { children: ReactNode }) {
   return (
     <>
       <header className="border-b border-line bg-card">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-4">
-          <Link href="/" className="font-serif text-2xl">
+        <div className="mx-auto flex max-w-3xl items-center px-4 py-4 sm:px-6">
+          <Link href="/" className="font-serif text-2xl tracking-tight">
             Customer Validation
           </Link>
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted">Phase 3 · local demo</p>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-5xl px-4 py-8">{children}</main>
+      <main className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6">{children}</main>
     </>
   );
 }

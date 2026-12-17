@@ -27,3 +27,13 @@ Every objective needs at least one question.
 Keep questions short enough for a spoken interview.
 estimatedMinutes should fit the question count and any duration preference in the user message.
 fitNote can be an empty string. Use it only to mention a duration limit or a thin spot in the evidence plan.`;
+
+export const GUIDED_INSTRUCTIONS = `${STRATEGIST_INSTRUCTIONS}
+
+When the user message sets questionMinimum and questionMaximum to the same number, return kind "strategy" and that exact number of questions. Do not ask clarification questions.
+Read the founder prompt for the business idea, the target customer, and what the founder wants to learn. Put those in the internal problem, customers, objectives, and assumptions fields.
+The title and summary are shown to interview participants. Write them as a neutral public interview title and a short public description. Do not name a confidential product mechanism, do not pitch a solution, and do not tell the participant what to answer.
+Each question needs a brief rationale explaining why the answer matters, a boolean allowMultiple, and 4 to 8 suggested answers a real participant might select.
+Use allowMultiple only when more than one suggestion can be true at the same time. Otherwise use a single selection.
+Suggested answers must include an ordinary way out, such as not sure, none, or not applicable, when that is a real possibility.
+Use researchNotes only for facts tied to retrievedSources. Do not invent statistics, company facts, prices, or citations. If no sources were retrieved, write plausible choices from ordinary reasoning and do not present them as research findings.`;

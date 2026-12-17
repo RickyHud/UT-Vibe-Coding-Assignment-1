@@ -66,6 +66,33 @@ The scripted path still shows different objectives and question counts for the n
 | 2 | Scripted focus copy | Proceeding without clarification answers on the vague productivity example still uses the canned focus-booth summary, which mentions clarification. | Pre-existing demonstration copy. It is labeled scripted. |
 | 3 | Evidence labels | A campaign saved before the Phase 2 sample-quote change keeps the old quotes until it is published again. | Unchanged from Phase 2. Not rechecked. |
 
+## Submission UI — December 17, 2026
+
+Playwright is not installed in this project, so the founder and participant flows were exercised in the browser against http://localhost:3000.
+
+| Flow | Result |
+| --- | --- |
+| Homepage | Passed. Title, description, idea field, and previous interviews render. The phase label is gone from founder screens. |
+| Enter in the idea field | Passed after the fix below. The form stayed on `/` and did not start generation. |
+| Questionnaire review | Passed. Title, description, 10 questions, suggested answers, duration, Demo mode, preview, and Approve and Share Interview are present. |
+| Participant interview | Passed. A suggested answer filled the reply, Send advanced from question 1 to question 2, and the short practice-interview disclosure stayed visible. |
+| Results | Passed. The saved answer appeared, the disclosure is one sentence, and Back to interview returns to the editor. |
+
+| Command | Result |
+| --- | --- |
+| `npm run typecheck` | Passed |
+| `npm run lint` | Passed |
+| `npm run build` | Passed. Next.js 16.5.1 built the homepage, campaign screens, interview, and `POST /api/strategy`. |
+
+### Issue
+
+| | |
+| --- | --- |
+| Expected | Enter in the homepage description starts a new line, so a founder can write more than one sentence. The button starts generation. |
+| Actual | Enter submitted the form and started generation. |
+| Correction | Removed the key handler that called `requestSubmit` on Enter. |
+| Retest | Typed “A campus laundry pickup for students.” and pressed Enter. The URL stayed `http://localhost:3000/` and the page did not show “Writing questions…”. |
+
 ## Still simulated
 
 Participant interviews, suggested replies, follow-ups, sample transcripts, and evidence classifications. Supabase and deployment were not tested.
@@ -84,3 +111,18 @@ The OpenAI API is not configured on this machine. `.env.local` exists and is git
 A private founder-written campaign was saved in this browser only. It was not committed, and its business description was not sent to a model. In the interview preview: a single suggestion with no follow-up advanced to the next question; two suggestions stayed selected together; the matching follow-up appeared; Skip left that follow-up; Ask for clarification returned the question's clarification. The guide remained editable in Create Campaign. Regenerating a guide that uses multiple selections or custom follow-ups now asks for confirmation before replacing it.
 
 Live strategy generation, live clarification, and live question regeneration were not run. Phase 3 is not fully verified until an API key is saved locally and one fictional idea is sent through the live strategist.
+
+## Submission check — December 17, 2026
+
+`GET /api/strategy` returned `configured: false`. No model request was sent. Ollama is installed on this laptop only and is not connected to the app, so visitors cannot use it.
+
+The app now seeds a published fictional campaign, `11111111-1111-4111-8111-111111111111`, titled “Demonstration: Night-shift hospital meals.” Existing browser campaigns are left in place. On http://localhost:3000 the homepage listed that campaign and, after the status check, the button read “Open demonstration interview.”
+
+| Flow | Result |
+| --- | --- |
+| Open `/campaigns/11111111-1111-4111-8111-111111111111/edit` | Passed. Seven specific questions, suggested answers, rationales, the interview link, and a QR code. |
+| Open `/i/11111111-1111-4111-8111-111111111111` | Passed. Question 1 of 7. Chose “I ate a meal I had packed before the shift.” A follow-up appeared. Skip moved to question 2. |
+| End the interview early | Passed. Partial answers were saved. |
+| Open results, then reload | Passed. 1 incomplete interview. The packed-meal quote was still listed. |
+
+Authentication is not implemented. Answers stay in the browser that created them. A different browser, or a cleared site data store, does not see those answers. The interview link itself works in a fresh browser because the campaign is part of the app.

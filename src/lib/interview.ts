@@ -8,7 +8,7 @@ import type {
 } from "@/lib/types";
 
 const INTRO =
-  "Thanks for making time. I am a scripted demonstration interviewer, not a live AI model. I will ask about what you have actually done. There are no right answers, and you can skip a question or stop whenever you want.";
+  "Thanks for making time. There are no right answers, and you can skip a question or stop whenever you want.";
 
 const CLOSING =
   "That is the end of this scripted demonstration. Your answers are stored in this browser for the founder results page. This interview did not use a live model, and it does not validate a business idea.";

@@ -1,16 +1,16 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { DemoBanner } from "@/components/demo-banner";
-import { Button, Field, Panel, SourceBadge } from "@/components/ui";
+import { Button, Field, Panel } from "@/components/ui";
+import { buildFictionalSessions } from "@/lib/insights";
+import { replaceFictionalSessions, saveCampaign } from "@/lib/storage";
 import type { StrategyRequest } from "@/lib/ai/contract";
-import { blankObjective, blankQuestion, moveItem, withObjectives, withQuestions } from "@/lib/edits";
+import { moveItem, withQuestions } from "@/lib/edits";
 import { uid } from "@/lib/ids";
 import { CLARIFICATION_QUESTIONS, EXAMPLE_PROMPTS } from "@/lib/scenarios";
-import { saveCampaign } from "@/lib/storage";
 import { postStrategy, strategyStatus } from "@/lib/strategy-api";
 import { useDemoStore } from "@/lib/use-demo";
 import type { Campaign, Strategy } from "@/lib/types";
@@ -51,6 +51,7 @@ export function CampaignEditor({ campaignId }: { campaignId: string | null }) {
     existing?.strategy ? "strategy" : existing?.pendingClarification ? "clarify" : "prompt",
   );
   const [note, setNote] = useState("");
+  const [shared, setShared] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [configured, setConfigured] = useState<boolean | null>(null);
@@ -113,6 +114,10 @@ export function CampaignEditor({ campaignId }: { campaignId: string | null }) {
       preferences: preferences.trim(),
       additionalContext: additionalContext.trim(),
       durationMinutes: duration,
+      questionCount:
+        existing?.generationMode === "demo" && existing.strategy?.simulated && existing.strategy.questions.length === 10
+          ? 10
+          : null,
       clarificationAnswers: pendingQuestions
         .map((question, index) => ({ question, answer: answers[index]?.trim() ?? "" }))
         .filter((item) => item.question.trim()),
@@ -214,31 +219,55 @@ export function CampaignEditor({ campaignId }: { campaignId: string | null }) {
     if (message) setNote(message);
   }
 
+  function approve() {
+    if (!existing?.strategy) return;
+    const next = {
+      ...existing,
+      status: "published" as const,
+      publishedGuide: existing.strategy.questions,
+      publishedAt: existing.publishedAt ?? new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    saveCampaign(next);
+    replaceFictionalSessions(next.id, buildFictionalSessions(next));
+    setShared(true);
+  }
+
   const liveLabel = modelName ? `Live AI research strategist (${modelName})` : "Live AI research strategist";
+
+  if (screen === "strategy" && strategy && existing) {
+    return (
+      <div className="space-y-4">
+        {error ? <p className="rounded-2xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-950">{error}</p> : null}
+        <StrategyEditor
+          campaignId={existing.id}
+          strategy={strategy}
+          busy={Boolean(busy)}
+          liveRegen={mode === "live" && configured === true}
+          shared={shared || existing.status === "published"}
+          onChange={updateStrategy}
+          onRegenerateQuestion={(questionId) => run("regenerate-question", { questionId })}
+          onApprove={approve}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
-      <DemoBanner>
-        {mode === "demo"
-          ? "Scripted demonstration selected. This strategy is not a live model response."
-          : "Live research strategy uses the server-side model. The participant interview and the results labels stay scripted. A failed live request is not replaced with a scripted strategy."}
-      </DemoBanner>
       {error ? <p className="rounded-2xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-950">{error}</p> : null}
       <div>
-        <p className="text-sm font-semibold uppercase tracking-wide text-accent-dark">Create campaign</p>
-        <h1 className="mt-1 font-serif text-4xl">Describe the idea</h1>
-        <p className="mt-2 max-w-2xl text-muted">
-          One description is enough. You do not need to list objectives, assumptions, or questions. Audience, preferences, duration, and extra context are optional.
+        <h1 className="font-serif text-4xl tracking-tight">Describe the idea</h1>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
+          Write the idea in plain language. Audience, preferences, and duration are optional.
         </p>
       </div>
 
       {screen === "working" ? (
         <Panel>
-          <h2 className="font-serif text-2xl">{mode === "demo" ? "Scripted strategy workflow" : "Research strategist"}</h2>
-          <p className="mt-3 text-sm">
-            {mode === "demo"
-              ? "Building a labeled demonstration strategy in this browser."
-              : `Waiting for ${liveLabel}. This is a real request, and it can take a few seconds.`}
+          <h2 className="font-serif text-2xl">Writing questions</h2>
+          <p className="mt-3 text-sm leading-6 text-muted">
+            {mode === "demo" ? "Preparing a sample interview in this browser." : `Waiting for ${liveLabel}.`}
           </p>
         </Panel>
       ) : null}
@@ -246,19 +275,19 @@ export function CampaignEditor({ campaignId }: { campaignId: string | null }) {
       {screen === "prompt" ? (
         <Panel className="space-y-5">
           <fieldset className="space-y-2">
-            <legend className="text-sm font-semibold">Strategy source</legend>
-            <label className="flex items-start gap-2 text-sm">
+            <legend className="text-sm font-semibold">Source</legend>
+            <label className="flex items-start gap-2 text-sm leading-6">
               <input type="radio" name="mode" checked={mode === "live"} onChange={() => setMode("live")} />
-              <span>{liveLabel}. Question count and objectives come from the model.</span>
+              <span>{liveLabel}</span>
             </label>
-            <label className="flex items-start gap-2 text-sm">
+            <label className="flex items-start gap-2 text-sm leading-6">
               <input type="radio" name="mode" checked={mode === "demo"} onChange={() => setMode("demo")} />
-              <span>Scripted demonstration. Uses the fictional Phase 2 scenarios and does not call a model.</span>
+              <span>Sample interview. No model call.</span>
             </label>
           </fieldset>
           {mode === "live" && configured === false ? (
-            <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-950">
-              OPENAI_API_KEY is not set on the server. Add it to .env.local and restart `npm run dev`. Generating now will stop with a configuration message instead of inventing a strategy. The scripted demonstration still works.
+            <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950">
+              No API key is configured. A live request will stop instead of inventing a strategy. The sample interview still works.
             </p>
           ) : null}
           <div className="flex flex-wrap gap-2">
@@ -272,7 +301,7 @@ export function CampaignEditor({ campaignId }: { campaignId: string | null }) {
               Vague example
             </Button>
           </div>
-          <Field label="Business idea" hint="Write naturally. Separate fields for problem, customer, and assumptions are not required.">
+          <Field label="Business idea">
             <textarea
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}
@@ -289,7 +318,7 @@ export function CampaignEditor({ campaignId }: { campaignId: string | null }) {
             <Field label="Research preferences" hint="Optional">
               <input value={preferences} maxLength={500} onChange={(event) => setPreferences(event.target.value)} className="w-full rounded-2xl border border-line bg-paper px-4 py-3" />
             </Field>
-            <Field label="Interview duration" hint="Optional. A shorter time asks for fewer questions.">
+            <Field label="Interview duration" hint="Optional">
               <select
                 value={duration ?? ""}
                 onChange={(event) => {
@@ -306,7 +335,7 @@ export function CampaignEditor({ campaignId }: { campaignId: string | null }) {
               </select>
             </Field>
           </div>
-          <Field label="Additional context" hint="Optional. Constraints, a location, or a decision you are trying to make.">
+          <Field label="Additional context" hint="Optional">
             <textarea
               value={additionalContext}
               maxLength={1000}
@@ -324,12 +353,10 @@ export function CampaignEditor({ campaignId }: { campaignId: string | null }) {
       {screen === "clarify" ? (
         <Panel className="space-y-4">
           <h2 className="font-serif text-2xl">A few clarifications</h2>
-          <p className="text-sm text-muted">
+          <p className="text-sm leading-6 text-muted">
             {mode === "demo"
-              ? "The scripted strategist asks the same three questions whenever a sample description is thin."
-              : "The research strategist asked these because the description was missing something specific. This is round " +
-                String(existing?.clarificationRound ?? 1) +
-                " of 2. After two rounds you can continue with labeled assumptions."}
+              ? "A few details are still missing."
+              : `Round ${String(existing?.clarificationRound ?? 1)} of 2. You can also continue with the assumptions labeled.`}
           </p>
           {note ? <p className="text-sm">{note}</p> : null}
           {pendingQuestions.map((question, index) => (
@@ -353,7 +380,7 @@ export function CampaignEditor({ campaignId }: { campaignId: string | null }) {
               onClick={() => run("generate")}
               disabled={answers.some((answer) => !answer?.trim()) || !existing || Boolean(busy)}
             >
-              {mode === "demo" ? "Continue to scripted strategy" : "Continue to research strategy"}
+              Continue
             </Button>
             <Button variant="secondary" type="button" onClick={() => run("generate", { proceedAnyway: true })} disabled={!existing || Boolean(busy)}>
               Continue with labeled assumptions
@@ -364,307 +391,227 @@ export function CampaignEditor({ campaignId }: { campaignId: string | null }) {
           </div>
         </Panel>
       ) : null}
-
-      {screen === "strategy" && strategy ? (
-        <StrategyEditor
-          campaignId={existing?.id ?? ""}
-          strategy={strategy}
-          note={note}
-          busy={Boolean(busy)}
-          mode={mode}
-          onChange={updateStrategy}
-          onRegenerateStrategy={() => run("regenerate-strategy")}
-          onRegenerateQuestions={() => run("regenerate-questions")}
-          onRegenerateObjectives={() => run("regenerate-objectives")}
-          onRegenerateQuestion={(questionId) => run("regenerate-question", { questionId })}
-          onEditPrompt={() => setScreen("prompt")}
-        />
-      ) : null}
     </div>
   );
+}
+
+function researchSources(note: string | null): string[] {
+  const urls = note?.match(/https?:\/\/[^\s)]+/g) ?? [];
+  return [...new Set(urls.map((url) => url.replace(/[.,]+$/, "")))];
 }
 
 function StrategyEditor({
   campaignId,
   strategy,
-  note,
   busy,
-  mode,
+  liveRegen,
+  shared,
   onChange,
-  onRegenerateStrategy,
-  onRegenerateQuestions,
-  onRegenerateObjectives,
   onRegenerateQuestion,
-  onEditPrompt,
+  onApprove,
 }: {
   campaignId: string;
   strategy: Strategy;
-  note: string;
   busy: boolean;
-  mode: "live" | "demo";
+  liveRegen: boolean;
+  shared: boolean;
   onChange: (strategy: Strategy, message?: string) => void;
-  onRegenerateStrategy: () => void;
-  onRegenerateQuestions: () => void;
-  onRegenerateObjectives: () => void;
   onRegenerateQuestion: (questionId: string) => void;
-  onEditPrompt: () => void;
+  onApprove: () => void;
 }) {
-  const uncovered = strategy.objectives.filter(
-    (objective) => !strategy.questions.some((question) => question.objectiveKey === objective.key),
+  const [copied, setCopied] = useState(false);
+  const link = useSyncExternalStore(
+    () => () => {},
+    () => `${window.location.origin}/i/${campaignId}`,
+    () => "",
   );
-  const sourceLabel = strategy.simulated
-    ? `Scripted demonstration · ${strategy.scenarioLabel}`
-    : `Live AI strategy${strategy.model ? ` · ${strategy.model}` : ""}`;
+  const sources = researchSources(strategy.fitNote);
+
+  function editQuestion(
+    questionId: string,
+    update: (question: Strategy["questions"][number]) => Strategy["questions"][number],
+  ) {
+    onChange(
+      withQuestions(
+        strategy,
+        strategy.questions.map((item) => (item.id === questionId ? update(item) : item)),
+      ),
+    );
+  }
+
+  async function copyLink() {
+    if (!link) return;
+    await navigator.clipboard.writeText(link);
+    setCopied(true);
+  }
+
   return (
-    <div className="space-y-5">
-      <Panel className="space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="text-sm font-semibold text-accent-dark">{sourceLabel}</p>
-            <h2 className="font-serif text-3xl">{strategy.title}</h2>
-          </div>
-          <p className="rounded-2xl bg-chip px-4 py-3 text-sm">
-            Recommended questions: <strong>{strategy.questions.length}</strong>
-            <br />
-            Estimated duration: <strong>{strategy.estimatedMinutes} min</strong>
-          </p>
-        </div>
-        <p>{strategy.summary}</p>
-        <p className="text-sm text-muted">
-          Founder-provided means the founder wrote it. It is not customer evidence. AI-inferred means the strategist added it.
-          Suggested replies in the participant interview are still scripted.
-        </p>
-        {strategy.fitNote ? <p className="text-sm text-mixed">{strategy.fitNote}</p> : null}
-        {note ? <p className="text-sm text-pine">{note}</p> : null}
-        <p className="text-sm text-muted">Audience: {strategy.audience}</p>
-        <SourceBadge source={strategy.audienceSource} />
-        <Button variant="secondary" type="button" onClick={onRegenerateStrategy} disabled={busy}>
-          {mode === "demo" ? "Regenerate scripted strategy" : "Regenerate full strategy"}
-        </Button>
-      </Panel>
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <LabeledBlock title="Problem" text={strategy.problem.text} source={strategy.problem.source} />
-        <LabeledBlock title="Proposed solution" text={strategy.solution.text} source={strategy.solution.source} />
-        <LabeledBlock title="Potential customers" text={strategy.customers.text} source={strategy.customers.source} />
-        <ListBlock title="Assumptions to test" items={strategy.assumptions.map((item) => ({ ...item }))} />
-      </div>
-      <div className="grid gap-4 md:grid-cols-3">
-        <ListBlock title="Pain points to investigate" items={strategy.pains} />
-        <ListBlock title="Existing alternatives" items={strategy.alternatives} />
-        <ListBlock title="Uncertainties" items={strategy.uncertainties} />
-      </div>
-
-      <Panel className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="font-serif text-2xl">Research objectives</h3>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" type="button" onClick={onRegenerateObjectives} disabled={busy}>
-              Regenerate objectives
-            </Button>
-            <Button
-              variant="secondary"
-              type="button"
-              onClick={() => onChange(withObjectives(strategy, [...strategy.objectives, blankObjective()]))}
-              disabled={busy}
-            >
-              Add objective
-            </Button>
-          </div>
-        </div>
-        {strategy.objectives.map((objective) => (
-          <div key={objective.id} className="space-y-2 rounded-2xl border border-line p-3">
-            <textarea
-              value={objective.text}
-              rows={2}
-              onChange={(event) =>
-                onChange(
-                  withObjectives(
-                    strategy,
-                    strategy.objectives.map((item) =>
-                      item.id === objective.id ? { ...item, text: event.target.value } : item,
-                    ),
-                  ),
-                )
-              }
-              className="w-full rounded-xl border border-line bg-paper px-3 py-2"
-            />
-            <Button
-              variant="danger"
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                onChange(withObjectives(strategy, strategy.objectives.filter((item) => item.id !== objective.id)))
-              }
-            >
-              Remove objective
-            </Button>
-          </div>
-        ))}
-        {uncovered.length > 0 ? (
-          <p className="text-sm text-mixed">
-            These objectives have no question yet: {uncovered.map((objective) => objective.text).join(" ")}
-          </p>
+    <div className="mx-auto w-full max-w-3xl space-y-6">
+      <div className="space-y-3">
+        {strategy.simulated && strategy.scenarioLabel === "Simulated sample" ? (
+          <p className="w-fit rounded-full bg-chip px-2.5 py-1 text-xs font-semibold text-muted">Demo mode</p>
         ) : null}
-      </Panel>
+        <label className="block">
+          <span className="sr-only">Interview title</span>
+          <textarea
+            value={strategy.title}
+            rows={strategy.title.length > 28 ? 2 : 1}
+            maxLength={160}
+            onChange={(event) => onChange({ ...strategy, title: event.target.value })}
+            className="w-full resize-none overflow-hidden bg-transparent font-serif text-3xl leading-tight outline-none sm:text-4xl"
+          />
+        </label>
+        <label className="block">
+          <span className="sr-only">Public description</span>
+          <textarea
+            value={strategy.summary}
+            rows={3}
+            maxLength={900}
+            onChange={(event) => onChange({ ...strategy, summary: event.target.value })}
+            className="w-full resize-none bg-transparent text-base leading-7 text-muted outline-none"
+          />
+        </label>
+        <p className="text-sm text-muted">About {strategy.estimatedMinutes} minutes</p>
+        {sources.length > 0 ? (
+          <ul className="space-y-1 text-sm">
+            {sources.map((url) => (
+              <li key={url}>
+                <a href={url} className="break-all text-accent-dark underline" target="_blank" rel="noreferrer">
+                  {url}
+                </a>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
 
-      <Panel className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="font-serif text-2xl">Interview guide</h3>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" type="button" onClick={onRegenerateQuestions} disabled={busy}>
-              Regenerate questions
-            </Button>
-            <Button
-              variant="secondary"
-              type="button"
-              disabled={busy || strategy.objectives.length === 0}
-              onClick={() =>
-                onChange(
-                  withQuestions(strategy, [
-                    ...strategy.questions,
-                    blankQuestion(strategy.objectives[0]?.key ?? "custom"),
-                  ]),
-                )
-              }
-            >
-              Add question
-            </Button>
-          </div>
-        </div>
+      <div className="space-y-4">
         {strategy.questions.map((question, index) => (
-          <article key={question.id} className="space-y-3 rounded-2xl border border-line p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm font-semibold">Question {index + 1}</p>
-              <div className="flex flex-wrap gap-2">
+          <article key={question.id} className="space-y-3 rounded-3xl border border-line bg-card p-4 shadow-sm">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm font-semibold text-muted">Question {index + 1}</p>
+              <div className="flex gap-1">
                 <Button variant="ghost" type="button" disabled={busy || index === 0} onClick={() => onChange(withQuestions(strategy, moveItem(strategy.questions, index, -1)))}>
-                  Move up
+                  Up
                 </Button>
-                <Button
-                  variant="ghost"
-                  type="button"
-                  disabled={busy || index === strategy.questions.length - 1}
-                  onClick={() => onChange(withQuestions(strategy, moveItem(strategy.questions, index, 1)))}
-                >
-                  Move down
+                <Button variant="ghost" type="button" disabled={busy || index === strategy.questions.length - 1} onClick={() => onChange(withQuestions(strategy, moveItem(strategy.questions, index, 1)))}>
+                  Down
                 </Button>
-                <Button variant="secondary" type="button" disabled={busy} onClick={() => onRegenerateQuestion(question.id)}>
-                  Regenerate
-                </Button>
-                <Button
-                  variant="danger"
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onChange(withQuestions(strategy, strategy.questions.filter((item) => item.id !== question.id)))}
-                >
-                  Remove
-                </Button>
+                {liveRegen ? (
+                  <Button variant="ghost" type="button" disabled={busy} onClick={() => onRegenerateQuestion(question.id)}>
+                    Regenerate
+                  </Button>
+                ) : null}
               </div>
             </div>
             <textarea
               value={question.text}
               rows={3}
-              onChange={(event) =>
-                onChange(
-                  withQuestions(
-                    strategy,
-                    strategy.questions.map((item) =>
-                      item.id === question.id ? { ...item, text: event.target.value } : item,
-                    ),
-                  ),
-                )
-              }
-              className="w-full rounded-xl border border-line bg-paper px-3 py-2"
+              onChange={(event) => editQuestion(question.id, (item) => ({ ...item, text: event.target.value }))}
+              className="w-full rounded-2xl border border-line bg-paper px-3 py-2 text-base"
             />
-            <Field label="Why this question">
+            <label className="block">
+              <span className="text-sm font-semibold">Why this matters</span>
               <textarea
                 value={question.rationale}
                 rows={2}
-                onChange={(event) =>
-                  onChange(
-                    withQuestions(
-                      strategy,
-                      strategy.questions.map((item) =>
-                        item.id === question.id ? { ...item, rationale: event.target.value } : item,
-                      ),
-                    ),
-                  )
-                }
-                className="w-full rounded-xl border border-line bg-paper px-3 py-2"
+                onChange={(event) => editQuestion(question.id, (item) => ({ ...item, rationale: event.target.value }))}
+                className="mt-2 w-full rounded-2xl border border-line bg-paper px-3 py-2 text-base"
               />
-            </Field>
-            <Field label="Linked research objective">
-              <select
-                value={question.objectiveKey}
-                onChange={(event) =>
-                  onChange(
-                    withQuestions(
-                      strategy,
-                      strategy.questions.map((item) =>
-                        item.id === question.id ? { ...item, objectiveKey: event.target.value } : item,
-                      ),
-                    ),
-                  )
+            </label>
+            <div className="space-y-2">
+              <p className="text-sm font-semibold">Suggested answers</p>
+              {question.suggestions.map((suggestion, suggestionIndex) => (
+                <div key={`${question.id}-${suggestionIndex}`} className="flex gap-2">
+                  <input
+                    value={suggestion.text}
+                    onChange={(event) =>
+                      editQuestion(question.id, (item) => ({
+                        ...item,
+                        suggestions: item.suggestions.map((choice, choiceIndex) =>
+                          choiceIndex === suggestionIndex ? { ...choice, text: event.target.value } : choice,
+                        ),
+                      }))
+                    }
+                    className="min-w-0 flex-1 rounded-2xl border border-line bg-paper px-3 py-2 text-base"
+                  />
+                  <Button
+                    variant="ghost"
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      editQuestion(question.id, (item) => ({
+                        ...item,
+                        suggestions: item.suggestions.filter((_, choiceIndex) => choiceIndex !== suggestionIndex),
+                      }))
+                    }
+                  >
+                    Remove
+                  </Button>
+                </div>
+              ))}
+              <Button
+                variant="secondary"
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  editQuestion(question.id, (item) => ({
+                    ...item,
+                    suggestions: [...item.suggestions, { text: "", stance: "neutral" }],
+                  }))
                 }
-                className="w-full rounded-xl border border-line bg-paper px-3 py-2"
               >
-                {strategy.objectives.map((objective) => (
-                  <option key={objective.id} value={objective.key}>
-                    {objective.text}
-                  </option>
-                ))}
-              </select>
-            </Field>
+                Add answer
+              </Button>
+            </div>
           </article>
         ))}
-      </Panel>
-
-      <div className="flex flex-wrap gap-3">
-        <Link
-          href={strategy.questions.length ? `/campaigns/${campaignId}/review` : "#"}
-          aria-disabled={strategy.questions.length === 0}
-          className={`rounded-full px-5 py-3 text-sm font-semibold text-white ${strategy.questions.length ? "bg-accent" : "pointer-events-none bg-stone-400"}`}
-        >
-          Continue to Review & Share
-        </Link>
-        <Button variant="ghost" type="button" onClick={onEditPrompt}>
-          Edit description
-        </Button>
       </div>
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <Button type="button" onClick={onApprove} disabled={busy || strategy.questions.length === 0} className="w-full sm:w-auto">
+          Approve and Share Interview.
+        </Button>
+        <Link href={`/i/${campaignId}`} className="text-center text-sm font-semibold text-accent-dark">
+          Preview interview
+        </Link>
+      </div>
+
+      {shared && link ? (
+        <Panel className="space-y-4">
+          <p className="break-all rounded-2xl bg-paper px-3 py-2 text-sm">{link}</p>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+            <Button type="button" variant="secondary" onClick={copyLink} className="w-full sm:w-auto">
+              {copied ? "Copied" : "Copy interview link"}
+            </Button>
+            <QrPreview url={link} />
+          </div>
+        </Panel>
+      ) : null}
     </div>
   );
 }
 
-function LabeledBlock({ title, text, source }: { title: string; text: string; source: "founder" | "inferred" }) {
+function QrPreview({ url }: { url: string }) {
+  const [svg, setSvg] = useState("");
+  useEffect(() => {
+    let cancel = false;
+    void import("qrcode").then(async (QR) => {
+      const markup = await QR.toString(url, {
+        type: "svg",
+        margin: 1,
+        width: 180,
+        color: { dark: "#1c1915", light: "#fffdf8" },
+      });
+      if (!cancel) setSvg(markup);
+    });
+    return () => {
+      cancel = true;
+    };
+  }, [url]);
   return (
-    <Panel>
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h3 className="font-semibold">{title}</h3>
-        <SourceBadge source={source} />
-      </div>
-      <p className="text-sm leading-6">{text}</p>
-    </Panel>
-  );
-}
-
-function ListBlock({
-  title,
-  items,
-}: {
-  title: string;
-  items: { id: string; text: string; source: "founder" | "inferred" }[];
-}) {
-  return (
-    <Panel>
-      <h3 className="font-semibold">{title}</h3>
-      <ul className="mt-3 space-y-3">
-        {items.map((item) => (
-          <li key={item.id} className="text-sm leading-6">
-            <SourceBadge source={item.source} />
-            <span className="mt-1 block">{item.text}</span>
-          </li>
-        ))}
-      </ul>
-    </Panel>
+    <div className="w-full max-w-[180px] rounded-2xl border border-line bg-card p-2" aria-label="QR code for the interview link">
+      {svg ? <div dangerouslySetInnerHTML={{ __html: svg }} /> : <p className="text-sm text-muted">Preparing QR code…</p>}
+    </div>
   );
 }

@@ -1,120 +1,202 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, type FormEvent } from "react";
 
-import { DemoBanner } from "@/components/demo-banner";
-import { Button, Panel } from "@/components/ui";
-import { clearDemo } from "@/lib/storage";
+import { uid } from "@/lib/ids";
+import { PUBLIC_DEMO_ID } from "@/lib/scenarios";
+import { saveCampaign } from "@/lib/storage";
+import { postStrategy, strategyStatus } from "@/lib/strategy-api";
 import { useDemoStore } from "@/lib/use-demo";
 import type { Campaign } from "@/lib/types";
 
-function countFor(campaignId: string, sessions: { campaignId: string; status: string }[]) {
-  const related = sessions.filter((session) => session.campaignId === campaignId);
-  const completed = related.filter((session) => session.status === "completed").length;
-  return { total: related.length, completed, incomplete: related.length - completed };
-}
-
-function CampaignCard({
-  campaign,
-  counts,
-}: {
-  campaign: Campaign;
-  counts: { total: number; completed: number; incomplete: number };
-}) {
-  const title = campaign.strategy?.title ?? "Untitled draft";
-  return (
-    <article className="rounded-2xl border border-line bg-paper/60 p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="font-serif text-xl">{title}</h3>
-          <p className="mt-1 line-clamp-2 text-sm text-muted">{campaign.prompt}</p>
-          <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-muted">
-            {campaign.strategy?.simulated === false ? "Live AI strategy" : campaign.strategy ? "Scripted strategy" : "No strategy yet"}
-          </p>
-        </div>
-        <p className="text-sm text-muted">
-          {counts.total} interviews · {counts.completed} completed · {counts.incomplete} incomplete
-        </p>
-      </div>
-      <div className="mt-4 flex flex-wrap gap-2">
-        <Link href={`/campaigns/${campaign.id}/edit`} className="rounded-full border border-line bg-card px-4 py-2 text-sm font-semibold">
-          {campaign.strategy ? "Edit strategy" : "Continue draft"}
-        </Link>
-        <Link href={`/campaigns/${campaign.id}/review`} className="rounded-full border border-line bg-card px-4 py-2 text-sm font-semibold">
-          Review & Share
-        </Link>
-        <Link href={`/campaigns/${campaign.id}/results`} className="rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white">
-          Results
-        </Link>
-      </div>
-    </article>
-  );
-}
+const PLACEHOLDER =
+  "Tell us about your business idea, target customers, and what you want to learn from your customer validation interviews...";
 
 export function Dashboard() {
   const store = useDemoStore();
-  const drafts = store.campaigns.filter((campaign) => campaign.status === "draft");
-  const published = store.campaigns.filter((campaign) => campaign.status === "published");
-  const interviews = store.sessions.length;
-  const completed = store.sessions.filter((session) => session.status === "completed").length;
+  const router = useRouter();
+  const [prompt, setPrompt] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [configured, setConfigured] = useState<boolean | null>(null);
+  const previous = [...store.campaigns].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
+  useEffect(() => {
+    let cancel = false;
+    strategyStatus()
+      .then((status) => {
+        if (!cancel) setConfigured(status.configured);
+      })
+      .catch(() => {
+        if (!cancel) setConfigured(false);
+      });
+    return () => {
+      cancel = true;
+    };
+  }, []);
+
+  async function generate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    let live = configured;
+    if (live === null) {
+      live = await strategyStatus()
+        .then((status) => status.configured)
+        .catch(() => false);
+      setConfigured(live);
+    }
+    if (!live) {
+      router.push(`/campaigns/${PUBLIC_DEMO_ID}/edit`);
+      return;
+    }
+    const text = prompt.trim();
+    if (!text) return;
+    setBusy(true);
+    setError("");
+    const mode = "live" as const;
+    try {
+      const result = await postStrategy({
+        clientRequestId: uid(),
+        mode,
+        action: "generate",
+        prompt: text,
+        audience: "",
+        preferences: "",
+        additionalContext: "",
+        durationMinutes: null,
+        questionCount: 10,
+        clarificationAnswers: [],
+        clarificationRound: 0,
+        proceedAnyway: false,
+        questionId: null,
+        snapshot: null,
+      });
+      const now = new Date().toISOString();
+      const id = uid();
+      const campaign: Campaign = {
+        id,
+        createdAt: now,
+        updatedAt: now,
+        status: "draft",
+        prompt: text,
+        audience: "",
+        preferences: "",
+        additionalContext: "",
+        durationMinutes: null,
+        generationMode: mode,
+        clarificationRound: result.result === "clarification" ? result.round : 0,
+        pendingQuestions: result.result === "clarification" ? result.questions : [],
+        clarificationAnswers: [],
+        pendingClarification: result.result === "clarification",
+        strategy: result.result === "strategy" ? result.strategy : null,
+        publishedGuide: null,
+        publishedAt: null,
+      };
+      saveCampaign(campaign);
+      router.push(`/campaigns/${id}/edit`);
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : "";
+      setError(
+        message.includes("OPENAI_API_KEY")
+          ? "Question generation is not connected yet. Nothing was saved."
+          : message || "The questions could not be generated. Nothing was saved.",
+      );
+      setBusy(false);
+    }
+  }
 
   return (
-    <div className="space-y-6">
-      <DemoBanner>
-        Interviews and insight labels are scripted demonstrations stored in this browser. Create Campaign can call a live research strategist when the server has an API key. A failed live request is not replaced with a scripted strategy.
-      </DemoBanner>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-sm font-semibold uppercase tracking-wide text-accent-dark">Founder dashboard</p>
-          <h1 className="mt-1 font-serif text-4xl">Campaigns</h1>
-          <p className="mt-2 max-w-2xl text-muted">
-            Describe an idea, review a research strategy, publish a demonstration link, and read simulated insights.
+    <div className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col px-4">
+      <nav className="flex justify-end py-4">
+        <a href="#previous" className="text-sm font-semibold text-muted hover:text-ink">
+          Previous interviews
+        </a>
+      </nav>
+
+      <div className="flex flex-1 flex-col justify-center pb-10">
+        <header className="mx-auto w-full max-w-2xl text-center">
+          <h1 className="text-balance font-serif text-4xl tracking-tight sm:text-5xl">Customer Validation Tool</h1>
+          <p className="mt-3 text-lg text-ink">Better customer insights. Less manual work.</p>
+          <p className="mx-auto mt-4 max-w-xl text-sm leading-6 text-muted sm:text-base sm:leading-7">
+            I built this tool after experiencing how time-consuming customer validation can be when developing a startup,
+            especially repeatedly asking questions and manually recording responses.
           </p>
-        </div>
-        <Link href="/campaigns/new" className="rounded-full bg-accent px-5 py-3 text-sm font-semibold text-white">
-          Create campaign
-        </Link>
+          <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-muted sm:text-base sm:leading-7">
+            Simply describe your business idea, target customers, and what you want to learn. Our AI generates personalized
+            customer validation questions that you can review, edit, and share through a link or QR code.
+          </p>
+        </header>
+
+        <form onSubmit={generate} className="mx-auto mt-8 w-full max-w-2xl">
+          <label htmlFor="idea" className="sr-only">
+            Business idea
+          </label>
+          <div className="rounded-3xl border border-line bg-card p-3 shadow-sm sm:p-4">
+            <textarea
+              id="idea"
+              value={prompt}
+              onChange={(event) => setPrompt(event.target.value)}
+              maxLength={4000}
+              rows={6}
+              placeholder={PLACEHOLDER}
+              disabled={busy}
+              className="min-h-36 w-full resize-none bg-transparent text-base leading-7 outline-none placeholder:text-muted/80 disabled:opacity-60"
+            />
+            <div className="mt-2 flex justify-end">
+              <button
+                type="submit"
+                disabled={busy || (configured !== false && prompt.trim().length === 0)}
+                className="w-full rounded-full bg-accent px-5 py-3 text-sm font-semibold text-white transition duration-200 ease-out hover:bg-accent-dark active:scale-[0.98] motion-reduce:transform-none disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+              >
+                {configured === false
+                  ? "Open demonstration interview"
+                  : busy
+                    ? "Writing questions…"
+                    : "Generate Customer Validation Questions"}
+              </button>
+            </div>
+          </div>
+          {configured === false ? (
+            <p className="mt-3 text-center text-sm text-muted">
+              Live question generation is not available on this public copy. Use the demonstration interview.
+            </p>
+          ) : null}
+          {busy ? (
+            <p className="mt-3 flex items-center justify-center gap-2 text-sm text-muted" role="status">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-accent" />
+              Writing questions…
+            </p>
+          ) : null}
+          {error ? <p className="mt-3 text-sm text-contradict">{error}</p> : null}
+        </form>
       </div>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Panel>
-          <p className="text-sm text-muted">Campaigns</p>
-          <p className="font-serif text-3xl">{store.campaigns.length}</p>
-        </Panel>
-        <Panel>
-          <p className="text-sm text-muted">Published</p>
-          <p className="font-serif text-3xl">{published.length}</p>
-        </Panel>
-        <Panel>
-          <p className="text-sm text-muted">Interviews</p>
-          <p className="font-serif text-3xl">{interviews}</p>
-          <p className="text-sm text-muted">{completed} completed</p>
-        </Panel>
-      </div>
-      <section className="space-y-3">
-        <h2 className="font-serif text-2xl">Drafts</h2>
-        {drafts.length === 0 ? (
-          <p className="text-sm text-muted">No drafts yet. Create a campaign from a natural-language description.</p>
+
+      <section id="previous" className="mx-auto w-full max-w-2xl scroll-mt-6 pb-10">
+        <h2 className="text-sm font-semibold text-muted">Previous interviews</h2>
+        {previous.length === 0 ? (
+          <p className="mt-3 text-sm text-muted">No previous interviews yet.</p>
         ) : (
-          drafts.map((campaign) => (
-            <CampaignCard key={campaign.id} campaign={campaign} counts={countFor(campaign.id, store.sessions)} />
-          ))
+          <ul className="mt-2 divide-y divide-line">
+            {previous.map((campaign) => (
+              <li key={campaign.id} className="flex items-center justify-between gap-4 py-3.5">
+                <p className="min-w-0 truncate text-sm font-semibold">
+                  {campaign.strategy?.title ?? "Untitled interview"}
+                </p>
+                <span className="flex shrink-0 gap-4 text-sm font-semibold">
+                  <Link href={`/campaigns/${campaign.id}/edit`} className="text-ink hover:text-accent-dark">
+                    Interview
+                  </Link>
+                  <Link href={`/campaigns/${campaign.id}/results`} className="text-accent-dark hover:text-ink">
+                    Results
+                  </Link>
+                </span>
+              </li>
+            ))}
+          </ul>
         )}
       </section>
-      <section className="space-y-3">
-        <h2 className="font-serif text-2xl">Published</h2>
-        {published.length === 0 ? (
-          <p className="text-sm text-muted">Published demonstration campaigns will appear here with their interview counts.</p>
-        ) : (
-          published.map((campaign) => (
-            <CampaignCard key={campaign.id} campaign={campaign} counts={countFor(campaign.id, store.sessions)} />
-          ))
-        )}
-      </section>
-      {store.campaigns.length > 0 ? (
-        <Button variant="ghost" onClick={() => clearDemo()}>
-          Clear demonstration data
-        </Button>
-      ) : null}
     </div>
   );
 }

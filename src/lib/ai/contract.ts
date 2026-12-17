@@ -84,6 +84,7 @@ export const strategyRequestSchema = z.object({
   preferences: z.string().max(500),
   additionalContext: z.string().max(1000),
   durationMinutes: z.union([z.literal(10), z.literal(15), z.literal(20), z.literal(30), z.null()]),
+  questionCount: z.union([z.literal(10), z.null()]),
   clarificationAnswers: z
     .array(
       z.object({

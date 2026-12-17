@@ -2,9 +2,8 @@
 
 import Link from "next/link";
 
-import { DemoBanner } from "@/components/demo-banner";
-import { EvidenceBadge, Panel, SourceBadge } from "@/components/ui";
-import { buildInsights, EVIDENCE_LABEL } from "@/lib/insights";
+import { EvidenceBadge, Panel } from "@/components/ui";
+import { buildInsights } from "@/lib/insights";
 import { useDemoStore } from "@/lib/use-demo";
 
 export function ResultsView({ campaignId }: { campaignId: string }) {
@@ -21,12 +20,11 @@ export function ResultsView({ campaignId }: { campaignId: string }) {
 
   return (
     <div className="space-y-6">
-      <DemoBanner>
-        Simulated research insights. Classifications use a fixed demonstration rule on scripted sample quotes and any interview saved in this browser. They are not live AI analysis and they are not actual customer findings. A live research strategy does not turn these labels into customer evidence. A handful of interviews does not validate the business idea.
-      </DemoBanner>
+      <p className="text-sm leading-6 text-muted">
+        These labels use a fixed rule on interviews stored in this browser. They are not a live analysis, and a few interviews do not prove the idea.
+      </p>
       <div>
-        <p className="text-sm font-semibold uppercase tracking-wide text-accent-dark">Results & Insights</p>
-        <h1 className="font-serif text-4xl">{campaign.strategy?.title ?? "Campaign results"}</h1>
+        <h1 className="font-serif text-4xl tracking-tight">{campaign.strategy?.title ?? "Campaign results"}</h1>
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
         <Panel>
@@ -56,8 +54,6 @@ export function ResultsView({ campaignId }: { campaignId: string }) {
           <Panel key={insight.assumptionId} className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <EvidenceBadge value={insight.classification} />
-              <SourceBadge source={insight.source} />
-              <span className="text-sm text-muted">{EVIDENCE_LABEL[insight.classification]}</span>
             </div>
             <p className="font-semibold">{insight.text}</p>
             <p className="text-sm text-muted">Objective: {insight.objectiveText}</p>
@@ -70,7 +66,7 @@ export function ResultsView({ campaignId }: { campaignId: string }) {
                     <p>“{quote.text}”</p>
                     <p className="mt-1 text-muted">
                       {quote.participantLabel}
-                      {quote.fictional ? " · scripted sample, not a real customer" : " · this browser, scripted interviewer"}
+                      {quote.fictional ? " · sample" : " · this browser"}
                       {" · "}
                       {quote.questionText}
                     </p>
@@ -83,20 +79,8 @@ export function ResultsView({ campaignId }: { campaignId: string }) {
       </section>
       <TranscriptGroup title="Scripted sample transcripts" empty="Publish the campaign to add fictional sample transcripts." sessions={scripted} />
       <TranscriptGroup title="Interviews from this browser" empty="Complete a participant interview in this browser to see it here." sessions={browserSessions} />
-      <Panel>
-        <h2 className="font-serif text-2xl">Research limitations</h2>
-        <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-6">
-          <li>These labels are a classroom demonstration rule, not a statistical claim and not a live research analyst.</li>
-          <li>Scripted samples are fictional people. Browser interviews were collected by a scripted interviewer.</li>
-          <li>
-            {scripted.length} scripted sample {scripted.length === 1 ? "interview" : "interviews"} and{" "}
-            {browserSessions.length} browser {browserSessions.length === 1 ? "interview" : "interviews"} are not enough to validate demand.
-          </li>
-          <li>Collecting an answer is not the same as validating an assumption. Insufficient and mixed labels stay visible on purpose.</li>
-        </ul>
-      </Panel>
-      <Link href={`/campaigns/${campaign.id}/review`} className="inline-block text-sm font-semibold text-accent-dark">
-        Back to Review & Share
+      <Link href={`/campaigns/${campaign.id}/edit`} className="inline-block text-sm font-semibold text-accent-dark">
+        Back to interview
       </Link>
     </div>
   );
@@ -125,7 +109,7 @@ function TranscriptGroup({
         <details key={session.id} className="rounded-3xl border border-line bg-card p-4" open>
           <summary className="cursor-pointer font-semibold">
             {session.participantLabel} · {session.status.replace("_", " ")}
-            {session.fictional ? " · fictional" : " · local demonstration"}
+            {session.fictional ? " · sample" : ""}
           </summary>
           <ol className="mt-3 space-y-3 text-sm">
             {session.answers.map((answer, index) => (

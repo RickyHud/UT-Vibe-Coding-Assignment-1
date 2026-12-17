@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { DemoBanner } from "@/components/demo-banner";
 import { Button } from "@/components/ui";
 import {
   askClarification,
@@ -93,20 +92,21 @@ export function InterviewApp() {
 
   return (
     <div className="mx-auto flex h-dvh max-w-lg flex-col bg-paper">
-      <header className="shrink-0 space-y-3 border-b border-line bg-card px-4 py-3">
-        <p className="text-xs font-semibold uppercase tracking-wide text-accent-dark">Scripted interview</p>
+      <header className="shrink-0 space-y-3 border-b border-line bg-card px-4 py-4">
         <div className="flex items-center justify-between gap-3">
-          <h1 className="font-serif text-xl">{campaign.strategy?.title ?? "Customer interview"}</h1>
-          <p className="text-xs text-muted">{progressLabel(session)}</p>
+          <h1 className="font-serif text-xl tracking-tight">{campaign.strategy?.title ?? "Customer interview"}</h1>
+          <p className="shrink-0 text-xs text-muted">{progressLabel(session)}</p>
         </div>
         <div className="h-1.5 rounded-full bg-chip">
           <div className="h-1.5 rounded-full bg-accent" style={{ width: `${fraction * 100}%` }} />
         </div>
       </header>
       <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
-        <DemoBanner />
+        <p className="text-sm leading-6 text-muted">
+          Practice interview. Answers stay in this browser and are not a customer finding.
+        </p>
         {campaign.status === "draft" ? (
-          <p className="text-xs text-muted">Unpublished preview. This guide can still change before you publish.</p>
+          <p className="text-sm text-muted">Preview. The questions can still change before you share them.</p>
         ) : null}
         {session.messages.map((message) => (
           <p
@@ -125,7 +125,7 @@ export function InterviewApp() {
         {session.status === "completed" ? (
           <FinishCard
             title="Interview complete"
-            body="The scripted demonstration saved this conversation in the browser. It did not validate the business idea."
+            body="Saved in this browser. A single conversation does not validate the idea."
             campaignId={campaign.id}
             onAgain={startAnother}
           />
@@ -133,7 +133,7 @@ export function InterviewApp() {
         {session.status === "ended_early" ? (
           <FinishCard
             title="Interview ended early"
-            body="Partial answers were saved. Ending here is a complete way to leave the demonstration."
+            body="Partial answers were saved in this browser."
             campaignId={campaign.id}
             onAgain={startAnother}
           />
@@ -161,7 +161,7 @@ export function InterviewApp() {
                     type="button"
                     aria-pressed={multi ? selected : undefined}
                     onClick={() => setDraft(toggleSuggestion(draft, suggestion.text, multi))}
-                    className={`rounded-full border px-3 py-2 text-left text-xs ${selected && multi ? "border-ink bg-ink text-white" : "border-line bg-chip"}`}
+                    className={`rounded-full border px-3 py-2 text-left text-sm transition duration-200 ease-out active:scale-[0.98] motion-reduce:transform-none ${selected && multi ? "border-ink bg-ink text-white" : "border-line bg-chip"}`}
                   >
                     {suggestion.text}
                   </button>
@@ -179,7 +179,7 @@ export function InterviewApp() {
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             rows={3}
-            className="w-full rounded-2xl border border-line bg-paper px-3 py-2 text-sm"
+            className="w-full rounded-2xl border border-line bg-paper px-3 py-2 text-base"
           />
           <div className="flex flex-wrap gap-2">
             <Button type="submit" disabled={!draft.trim()}>
@@ -233,8 +233,8 @@ function FinishCard({
       <h2 className="font-serif text-2xl">{title}</h2>
       <p className="text-sm leading-6">{body}</p>
       <div className="flex flex-wrap gap-2">
-        <Link href={`/campaigns/${campaignId}/results`} className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white">
-          Founder demo: view results
+        <Link href={`/campaigns/${campaignId}/results`} className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white transition duration-200 ease-out hover:bg-accent-dark active:scale-[0.98] motion-reduce:transform-none">
+          View results
         </Link>
         <Button type="button" variant="secondary" onClick={onAgain}>
           Start another demonstration

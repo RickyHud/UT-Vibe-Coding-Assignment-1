@@ -4,19 +4,21 @@ import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import type { ZodType } from "zod";
 
-import { assessDecision, assessObjectiveSet, assessQuestionSet, assessSingleQuestion } from "@/lib/ai/assess";
+import { assessDecision, assessGuided, assessObjectiveSet, assessQuestionSet, assessSingleQuestion } from "@/lib/ai/assess";
 import { forceStrategy, questionBounds } from "@/lib/ai/bounds";
 import { liveKeyReady, selectedModel } from "@/lib/ai/config";
 import type { StrategyRequest, StrategySnapshot } from "@/lib/ai/contract";
-import { STRATEGIST_INSTRUCTIONS } from "@/lib/ai/instructions";
+import { GUIDED_INSTRUCTIONS, STRATEGIST_INSTRUCTIONS } from "@/lib/ai/instructions";
 import { decisionToStrategy } from "@/lib/ai/map-strategy";
 import { messages } from "@/lib/ai/messages";
 import {
+  guidedInterviewSchema,
   objectiveSetSchema,
   questionSetSchema,
   singleQuestionSchema,
   strategistDecisionSchema,
 } from "@/lib/ai/schemas";
+import { collectIndustryNotes } from "@/lib/ai/research";
 import { withScriptedInterview } from "@/lib/ai/scaffold";
 import type { StrategyActionResult } from "@/lib/ai/demo-runner";
 import { uid } from "@/lib/ids";
@@ -55,19 +57,25 @@ function founderPayload(request: StrategyRequest, extra: Record<string, unknown>
     .join("\n\n");
 }
 
-async function callModel<T>(schema: ZodType<T>, name: string, user: string): Promise<T> {
+async function callModel<T>(
+  schema: ZodType<T>,
+  name: string,
+  user: string,
+  instructions = STRATEGIST_INSTRUCTIONS,
+  maxOutputTokens = 6000,
+): Promise<T> {
   const client = new OpenAI({
     apiKey: process.env.OPENAI_API_KEY,
-    timeout: 45_000,
+    timeout: 70_000,
     maxRetries: 0,
   });
   const response = await client.responses.parse({
     model: selectedModel(),
     store: false,
-    max_output_tokens: 6000,
+    max_output_tokens: maxOutputTokens,
     reasoning: { effort: "low" },
     input: [
-      { role: "system", content: STRATEGIST_INSTRUCTIONS },
+      { role: "system", content: instructions },
       { role: "user", content: user },
     ],
     text: { format: zodTextFormat(schema, name) },
@@ -84,10 +92,12 @@ async function withOneCorrection<T>(
   request: StrategyRequest,
   extra: Record<string, unknown>,
   accept: (raw: T) => { ok: true; value: T } | { ok: false; reason: string },
+  instructions = STRATEGIST_INSTRUCTIONS,
+  maxOutputTokens = 6000,
 ): Promise<T> {
   let correction = "";
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const raw = await callModel(schema, name, founderPayload(request, extra, correction));
+    const raw = await callModel(schema, name, founderPayload(request, extra, correction), instructions, maxOutputTokens);
     const assessed = accept(raw);
     if (assessed.ok) return assessed.value;
     correction = assessed.reason;
@@ -114,9 +124,41 @@ function markLive(strategy: Strategy, fitNote: string): Strategy {
   };
 }
 
+async function runGuidedInterview(request: StrategyRequest): Promise<StrategyActionResult> {
+  const research = await collectIndustryNotes(request.prompt);
+  const decision = await withOneCorrection(
+    guidedInterviewSchema,
+    "guided_interview",
+    request,
+    {
+      questionMinimum: 10,
+      questionMaximum: 10,
+      researchNotes: research.notes,
+      retrievedSources: research.sources,
+    },
+    (raw) => assessGuided(raw),
+    GUIDED_INSTRUCTIONS,
+    8000,
+  );
+  const strategy = decisionToStrategy(decision, { model: selectedModel(), duration: request.durationMinutes });
+  const sourceNote = research.sources.length
+    ? `Retrieved sources: ${research.sources.join(" ")}`
+    : "No web sources were retrieved. Suggested answers are reasoned options, not cited findings.";
+  return {
+    result: "strategy",
+    strategy: {
+      ...strategy,
+      fitNote: [strategy.fitNote, sourceNote].filter(Boolean).join(" ").slice(0, 800),
+    },
+  };
+}
+
 export async function runLiveAction(request: StrategyRequest): Promise<StrategyActionResult> {
   if (!liveKeyReady()) {
     throw new StrategistError(503, "missing_key", messages.missing_key);
+  }
+  if (request.questionCount === 10 && (request.action === "generate" || request.action === "regenerate-strategy")) {
+    return runGuidedInterview(request);
   }
   if (request.action === "generate" || request.action === "regenerate-strategy") {
     const decision = await withOneCorrection(

@@ -1,6 +1,7 @@
 import { uid } from "@/lib/ids";
 import type {
   Assumption,
+  Campaign,
   ClarificationAnswer,
   GuideQuestion,
   LabeledText,
@@ -953,6 +954,76 @@ export type BuildInput = {
   scenarioId?: ScenarioId;
   questionBank?: QuestionBank;
 };
+
+export const PUBLIC_DEMO_ID = "11111111-1111-4111-8111-111111111111";
+
+/** Prepared fictional campaign shipped with the app so a public link works without a local model. */
+export function demonstrationCampaign(): Campaign {
+  const questions: GuideQuestion[] = nightshift.banks.primary.map((draft, index) => ({
+    ...draft,
+    id: `demo-q-${index + 1}`,
+  }));
+  const objectives: Objective[] = nightshift.objectives.map((objective, index) => ({
+    id: `demo-obj-${index + 1}`,
+    key: objective.key,
+    text: objective.text,
+  }));
+  const assumptions: Assumption[] = nightshift.assumptions.map((assumption, index) => ({
+    id: `demo-assume-${index + 1}`,
+    ...assumption,
+  }));
+  const labeledFixed = (id: string, text: string, source: "founder" | "inferred"): LabeledText => ({
+    id,
+    text,
+    source,
+  });
+  const now = "2026-12-17T18:00:00.000Z";
+  return {
+    id: PUBLIC_DEMO_ID,
+    createdAt: now,
+    updatedAt: now,
+    status: "published",
+    prompt: EXAMPLE_PROMPTS.nightshift,
+    audience: nightshift.defaultAudience,
+    preferences: "",
+    additionalContext: "Prepared demonstration. Not a live model and not web research.",
+    durationMinutes: null,
+    generationMode: "demo",
+    clarificationRound: 0,
+    pendingQuestions: [],
+    clarificationAnswers: [],
+    pendingClarification: false,
+    publishedAt: now,
+    publishedGuide: questions,
+    strategy: {
+      scenarioId: "nightshift",
+      scenarioLabel: "Demonstration",
+      questionBank: "primary",
+      title: "Demonstration: Night-shift hospital meals",
+      summary:
+        "A prepared example about night-shift nurses and a meal locker. It is not live AI and it is not web research.",
+      audience: nightshift.defaultAudience,
+      audienceSource: "founder",
+      problem: labeledFixed("demo-problem", nightshift.problem, "founder"),
+      solution: labeledFixed("demo-solution", nightshift.solution, "founder"),
+      customers: labeledFixed("demo-customers", nightshift.customers, "founder"),
+      pains: nightshift.pains.map((text, index) => labeledFixed(`demo-pain-${index + 1}`, text, "inferred")),
+      alternatives: nightshift.alternatives.map((text, index) =>
+        labeledFixed(`demo-alt-${index + 1}`, text, "inferred"),
+      ),
+      uncertainties: nightshift.uncertainties.map((text, index) =>
+        labeledFixed(`demo-unc-${index + 1}`, text, "inferred"),
+      ),
+      assumptions,
+      objectives,
+      questions,
+      estimatedMinutes: nightshift.naturalMinutes,
+      fitNote: null,
+      simulated: true,
+      model: null,
+    },
+  };
+}
 
 export function buildStrategy(input: BuildInput): Strategy {
   const scenarioId = input.scenarioId ?? resolveScenario(input.prompt);

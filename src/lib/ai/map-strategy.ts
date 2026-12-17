@@ -2,6 +2,15 @@ import { uid } from "@/lib/ids";
 import type { Assumption, LabeledText, Objective, Source, Strategy } from "@/lib/types";
 import type { StrategistDecision } from "@/lib/ai/schemas";
 import { withScriptedInterview } from "@/lib/ai/scaffold";
+import type { GuideQuestion } from "@/lib/types";
+
+type MappedQuestion = {
+  text: string;
+  rationale: string;
+  objectiveKey: string;
+  allowMultiple?: boolean;
+  suggestions?: string[];
+};
 
 function slug(value: string, index: number): string {
   const cleaned = value
@@ -22,12 +31,30 @@ function uniqueKeys(keys: string[]): string[] {
   });
 }
 
+function guideQuestion(question: MappedQuestion, objectiveKey: string): GuideQuestion {
+  const choices = (question.suggestions ?? []).map((text) => text.trim()).filter(Boolean);
+  if (choices.length === 0) {
+    return withScriptedInterview({ text: question.text, rationale: question.rationale, objectiveKey });
+  }
+  return {
+    id: uid(),
+    text: question.text,
+    rationale: question.rationale,
+    objectiveKey,
+    allowMultiple: question.allowMultiple === true,
+    followUp: "",
+    clarification: "A recent example is enough. Not sure is a complete answer.",
+    suggestions: choices.map((text) => ({ text, stance: "neutral" })),
+    samples: [],
+  };
+}
+
 function labeled(text: string, source: Source): LabeledText {
   return { id: uid(), text, source };
 }
 
 export function decisionToStrategy(
-  decision: StrategistDecision,
+  decision: Omit<StrategistDecision, "questions"> & { questions: MappedQuestion[] },
   options: { model: string; duration: number | null },
 ): Strategy {
   const slugs = uniqueKeys(decision.objectives.map((objective) => objective.key));
@@ -67,11 +94,7 @@ export function decisionToStrategy(
     assumptions,
     objectives,
     questions: decision.questions.map((question) =>
-      withScriptedInterview({
-        text: question.text,
-        rationale: question.rationale,
-        objectiveKey: keyMap.get(question.objectiveKey) ?? objectives[0]?.key ?? "objective-1",
-      }),
+      guideQuestion(question, keyMap.get(question.objectiveKey) ?? objectives[0]?.key ?? "objective-1"),
     ),
     estimatedMinutes: minutes,
     fitNote,

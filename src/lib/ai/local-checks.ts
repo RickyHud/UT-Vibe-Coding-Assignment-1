@@ -1,6 +1,6 @@
 import { zodTextFormat } from "openai/helpers/zod";
 
-import { assessDecision, assessSingleQuestion } from "@/lib/ai/assess";
+import { assessDecision, assessGuided, assessSingleQuestion } from "@/lib/ai/assess";
 import { questionBounds } from "@/lib/ai/bounds";
 import { liveKeyReady } from "@/lib/ai/config";
 import { claimRequest, resetGuards } from "@/lib/ai/guard";
@@ -8,6 +8,8 @@ import { STRATEGIST_INSTRUCTIONS } from "@/lib/ai/instructions";
 import { strategistDecisionSchema } from "@/lib/ai/schemas";
 import { createLiveSession, resolveFollowUp, sendAnswer } from "@/lib/interview";
 import { buildStrategy, EXAMPLE_PROMPTS } from "@/lib/scenarios";
+import { buildSampleInterview, SIMULATED_NOTICE } from "@/lib/sample-interview";
+import { runDemoAction } from "@/lib/ai/demo-runner";
 import type { GuideQuestion } from "@/lib/types";
 
 function decision(overrides: Record<string, unknown> = {}) {
@@ -102,6 +104,25 @@ export function runLocalChecks(): string[] {
   );
   check("rejects-count", !tooMany.ok);
 
+  const guidedQuestions = Array.from({ length: 10 }, (_, index) => ({
+    text: `What did you do the last time this came up, example ${index + 1}?`,
+    rationale: "It asks for a recent choice instead of a product opinion.",
+    objectiveKey: "recent",
+    allowMultiple: index === 1,
+    suggestions: ["The usual way", "A different way", "I avoided it", "Not sure"],
+  }));
+  const guided = assessGuided({ ...decision(), questions: guidedQuestions, summary: "A short conversation about what you did the last time this came up." });
+  check("guided-10", guided.ok && guided.value.questions.length === 10 && guided.value.questions[1]?.allowMultiple === true);
+  const shortGuided = assessGuided({ ...decision(), questions: guidedQuestions.slice(0, 9), summary: "A short conversation about what you did the last time this came up." });
+  check("guided-rejects-9", !shortGuided.ok);
+  const pitched = assessGuided({
+    ...decision(),
+    title: "Would you buy our product",
+    questions: guidedQuestions,
+    summary: "A short conversation about what you did the last time this came up.",
+  });
+  check("guided-rejects-pitch", !pitched.ok);
+
   const forced = assessDecision(
     { ...decision(), kind: "clarification", clarificationReason: "Need a customer.", clarificationQuestions: ["Who parks on campus today?"] },
     { duration: null, forceStrategy: true, previousQuestions: [] },
@@ -147,6 +168,39 @@ export function runLocalChecks(): string[] {
   check("demo-locker-4", locker.questions.length === 4);
   check("demo-different", night.questions.length !== locker.questions.length);
   check("demo-10-min", short.questions.length === 3);
+  const sample = buildSampleInterview(
+    "A campus coffee cart for students who study late. I want to learn whether they already buy food after the library closes.",
+  );
+  const sampleRun = runDemoAction({
+    clientRequestId: "44444444-4444-4444-8444-444444444444",
+    mode: "demo",
+    action: "generate",
+    prompt: "A campus coffee cart for students who study late.",
+    audience: "",
+    preferences: "",
+    additionalContext: "",
+    durationMinutes: null,
+    questionCount: 10,
+    clarificationAnswers: [],
+    clarificationRound: 0,
+    proceedAnyway: false,
+    questionId: null,
+    snapshot: null,
+  });
+  check(
+    "sample-10",
+    sample.questions.length === 10 &&
+      sample.simulated &&
+      sample.model === null &&
+      sample.fitNote === SIMULATED_NOTICE &&
+      sample.summary.includes("campus coffee cart") &&
+      sample.questions.every((item) => item.suggestions.length >= 4) &&
+      sample.questions.some((item) => item.allowMultiple) &&
+      sample.questions.some((item) => item.text.includes("campus coffee cart")) &&
+      sample.audience === "students who study late" &&
+      sampleRun.result === "strategy" &&
+      sampleRun.strategy.questions.length === 10,
+  );
   check("objectives-differ", night.objectives.map((item) => item.key).join() !== locker.objectives.map((item) => item.key).join());
 
   const format = zodTextFormat(strategistDecisionSchema, "validation_strategy");

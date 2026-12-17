@@ -8,7 +8,7 @@ export async function postStrategy(body: StrategyRequest): Promise<StrategyActio
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(60_000),
+      signal: AbortSignal.timeout(120_000),
     });
   } catch {
     throw new Error("The request did not finish. Nothing was saved.");

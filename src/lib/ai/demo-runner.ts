@@ -1,5 +1,6 @@
 import { forceStrategy } from "@/lib/ai/bounds";
 import type { StrategyRequest } from "@/lib/ai/contract";
+import { buildSampleInterview } from "@/lib/sample-interview";
 import {
   buildStrategy,
   CLARIFICATION_QUESTIONS,
@@ -30,6 +31,12 @@ function buildInput(request: StrategyRequest) {
 }
 
 export function runDemoAction(request: StrategyRequest): StrategyActionResult {
+  if (
+    request.questionCount === 10 &&
+    (request.action === "generate" || request.action === "regenerate-strategy" || request.action === "regenerate-questions")
+  ) {
+    return { result: "strategy", strategy: buildSampleInterview(request.prompt) };
+  }
   const input = buildInput(request);
   const hasAnswers = request.clarificationAnswers.some((item) => item.answer.trim());
   if (

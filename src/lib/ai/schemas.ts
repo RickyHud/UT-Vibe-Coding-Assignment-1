@@ -80,7 +80,21 @@ export const singleQuestionSchema = z.object({
   rationale: z.string(),
 });
 
+/** Homepage generation. Exactly 10 questions, with answer choices the participant can select. */
+export const guidedInterviewSchema = strategistDecisionSchema.extend({
+  questions: z.array(
+    z.object({
+      text: z.string(),
+      rationale: z.string(),
+      objectiveKey: z.string(),
+      allowMultiple: z.boolean(),
+      suggestions: z.array(z.string()),
+    }),
+  ),
+});
+
 export type StrategistDecision = z.infer<typeof strategistDecisionSchema>;
 export type QuestionSet = z.infer<typeof questionSetSchema>;
 export type ObjectiveSet = z.infer<typeof objectiveSetSchema>;
 export type SingleQuestion = z.infer<typeof singleQuestionSchema>;
+export type GuidedInterview = z.infer<typeof guidedInterviewSchema>;

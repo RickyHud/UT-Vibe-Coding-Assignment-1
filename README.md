@@ -27,7 +27,7 @@ The public repository is a course submission. Demonstration content uses fiction
 - Browser storage for campaigns and interviews
 - Supabase is planned and not connected
 
-The participant interview and the results labels are still scripted. A failed live strategy request is not replaced with a scripted strategy. Scripted output is available only when you choose **Scripted demonstration**.
+The participant interview and the results labels are still scripted. A failed live strategy request is not replaced with a scripted strategy. Sample output is used only when no API key is configured, or when you choose the sample source on Create Campaign.
 
 ## Run the demonstration
 
@@ -38,7 +38,9 @@ npm run dev
 
 Open http://localhost:3000.
 
-Create Campaign defaults to the live research strategist. Without `OPENAI_API_KEY`, that button stops with a configuration message. Choose **Scripted demonstration** to use the fictional scenarios without a model:
+The homepage asks for a business idea. With `OPENAI_API_KEY`, the button calls the live research strategist. Without a key, it does not invent questions: it opens the built-in demonstration, **Demonstration: Night-shift hospital meals**. That campaign is already published. Review or edit the questions, copy the interview link or QR code, and complete the interview at `/i/11111111-1111-4111-8111-111111111111`. Answers and results stay in the browser that completed the interview.
+
+Create Campaign, at `/campaigns/new`, still offers the older sample scenarios:
 
 - Night-shift meals drafts 7 questions.
 - Tool-lending locker drafts 4 questions.
@@ -78,7 +80,7 @@ Core V1 behavior, with Phase 2 status:
 - Review & Share, including a shareable interview link and QR code
 - Adaptive interviews with follow-up questions, neutral suggested responses, and independent written responses
 - Analysis that marks each assumption as supported, contradicted, mixed, or insufficient
-- A publicly accessible deployment for final submission (not started)
+- A built-in published demonstration so a fresh browser can open the interview, share link, and results without a model or an account
 
 Question generation prefers fewer questions and asks about real behavior. It does not assume customers want the proposed solution.
 
@@ -86,14 +88,14 @@ Requirements: [docs/BUILD_BRIEF.md](docs/BUILD_BRIEF.md). Architecture and run n
 
 ## Current development status
 
-**Phase 3 adds a live research strategist.** Create Campaign can call OpenAI on the server. Campaigns still stay in the browser.
+**The homepage is the founder start.** Campaigns stay in the browser. Create Campaign can still call OpenAI on the server when a key is configured.
 
 Still scripted or not started:
 
 - Participant interviews, suggested replies, and follow-up lines
 - Evidence classifications and insight summaries
-- Supabase authentication and database storage
-- Public deployment
+- Authentication and a shared database. Responses are private only because they stay in one browser. They are not behind a login and do not sync to another device.
+- Live question generation on the public site. Ollama can run on a laptop, and OpenAI needs a billed key. Neither is available to visitors. Use the demonstration campaign.
 
 ## Public repository safety
 

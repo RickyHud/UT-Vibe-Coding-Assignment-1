@@ -1,9 +1,11 @@
 import { questionBounds } from "@/lib/ai/bounds";
 import {
+  guidedInterviewSchema,
   objectiveSetSchema,
   questionSetSchema,
   singleQuestionSchema,
   strategistDecisionSchema,
+  type GuidedInterview,
   type ObjectiveSet,
   type QuestionSet,
   type SingleQuestion,
@@ -12,6 +14,8 @@ import {
 
 const LEADING =
   /\b(don't you|do you agree|wouldn't you|you need our|how much do you love|would you buy this|isn't this|our solution is)\b/i;
+
+const PUBLIC_PITCH = /\b(would you buy|our solution|our product|our startup|sign up|download our)\b/i;
 
 export function cleanText(value: string, max: number): string {
   return value.replace(/\u0000/g, "").replace(/\s+/g, " ").trim().slice(0, max);
@@ -93,6 +97,70 @@ function assessStrategyShape(
     return { ok: false, reason: "The summary, title, or problem statement is incomplete." };
   }
   return { ok: true, value };
+}
+
+export function assessGuided(
+  raw: unknown,
+): { ok: true; value: GuidedInterview } | { ok: false; reason: string } {
+  const parsed = guidedInterviewSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, reason: "The interview did not match the 10-question schema." };
+  const value = normalizeGuided(parsed.data);
+  if (value.kind !== "strategy") {
+    return { ok: false, reason: "Return a strategy with exactly 10 questions. Do not ask clarification questions." };
+  }
+  if (PUBLIC_PITCH.test(value.title) || PUBLIC_PITCH.test(value.summary)) {
+    return { ok: false, reason: "Rewrite the public title and description so they do not pitch a product." };
+  }
+  if (value.summary.length < 40) {
+    return { ok: false, reason: "The public description needs a neutral sentence about the interview topic." };
+  }
+  if (value.questions.length !== 10) return { ok: false, reason: "Use exactly 10 questions." };
+  if (value.objectives.length < 1 || value.objectives.length > 6) {
+    return { ok: false, reason: "Use 1 to 6 research objectives." };
+  }
+  const keys = new Set(value.objectives.map((objective) => objective.key));
+  if (keys.size !== value.objectives.length) return { ok: false, reason: "Objective keys must be unique." };
+  for (const question of value.questions) {
+    if (question.text.length < 12) return { ok: false, reason: "A question is too short." };
+    if (question.rationale.length < 12) return { ok: false, reason: "Each question needs a short reason it matters." };
+    if (!keys.has(question.objectiveKey)) {
+      return { ok: false, reason: "Every question must use an objective key from the objective list." };
+    }
+    if (LEADING.test(question.text)) {
+      return { ok: false, reason: "Rewrite leading questions so they ask about past behavior." };
+    }
+    if (question.suggestions.length < 4 || question.suggestions.length > 8) {
+      return { ok: false, reason: "Each question needs 4 to 8 suggested answers." };
+    }
+    if (question.suggestions.some((suggestion) => suggestion.length < 2)) {
+      return { ok: false, reason: "Suggested answers are too short." };
+    }
+  }
+  const texts = new Set(value.questions.map((question) => question.text.toLowerCase()));
+  if (texts.size !== value.questions.length) return { ok: false, reason: "Questions must not repeat." };
+  for (const key of keys) {
+    if (!value.questions.some((question) => question.objectiveKey === key)) {
+      return { ok: false, reason: "Every objective needs at least one question." };
+    }
+  }
+  if (!Number.isFinite(value.estimatedMinutes) || value.estimatedMinutes < 8 || value.estimatedMinutes > 40) {
+    return { ok: false, reason: "estimatedMinutes must be between 8 and 40." };
+  }
+  return { ok: true, value };
+}
+
+function normalizeGuided(value: GuidedInterview): GuidedInterview {
+  const normalized = normalizeDecision(value);
+  return {
+    ...normalized,
+    questions: value.questions.map((question) => ({
+      text: cleanText(question.text, 500),
+      rationale: cleanText(question.rationale, 400),
+      objectiveKey: question.objectiveKey.trim(),
+      allowMultiple: question.allowMultiple,
+      suggestions: question.suggestions.map((suggestion) => cleanText(suggestion, 160)).filter(Boolean).slice(0, 8),
+    })),
+  };
 }
 
 export function assessQuestionSet(

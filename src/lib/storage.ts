@@ -1,8 +1,16 @@
+import { demonstrationCampaign, PUBLIC_DEMO_ID } from "@/lib/scenarios";
 import type { Campaign, DemoStore, InterviewSession } from "@/lib/types";
 
 export const STORAGE_KEY = "cvp-demo-v1";
 
 const EMPTY: DemoStore = { campaigns: [], sessions: [] };
+const PUBLIC_DEMO = demonstrationCampaign();
+const SEEDED: DemoStore = { campaigns: [PUBLIC_DEMO], sessions: [] };
+
+function withPublicDemo(store: DemoStore): DemoStore {
+  if (store.campaigns.some((item) => item.id === PUBLIC_DEMO_ID)) return store;
+  return { ...store, campaigns: [PUBLIC_DEMO, ...store.campaigns] };
+}
 
 function normalizeCampaign(campaign: Campaign): Campaign {
   const strategy = campaign.strategy
@@ -35,21 +43,26 @@ function hydrate() {
   hydrated = true;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return;
+    if (!raw) {
+      memory = SEEDED;
+      return;
+    }
     const parsed = JSON.parse(raw) as DemoStore;
     if (Array.isArray(parsed.campaigns) && Array.isArray(parsed.sessions)) {
-      memory = {
+      memory = withPublicDemo({
         sessions: parsed.sessions,
         campaigns: parsed.campaigns.map(normalizeCampaign),
-      };
+      });
+    } else {
+      memory = SEEDED;
     }
   } catch {
-    memory = EMPTY;
+    memory = SEEDED;
   }
 }
 
 export function getEmptyStore(): DemoStore {
-  return EMPTY;
+  return SEEDED;
 }
 
 export function getStore(): DemoStore {
@@ -100,7 +113,7 @@ export function replaceFictionalSessions(
 }
 
 export function clearDemo() {
-  persist(EMPTY);
+  persist(SEEDED);
   if (typeof window !== "undefined") {
     window.sessionStorage.removeItem(STORAGE_KEY);
   }
