@@ -7,7 +7,7 @@ export function generateStaticParams() {
   return [{ id: PUBLIC_DEMO_ID }];
 }
 
-export const dynamicParams = process.env.STATIC_EXPORT === "1" ? false : true;
+export const dynamicParams = true;
 
 export default function EditCampaignPage() {
   return (

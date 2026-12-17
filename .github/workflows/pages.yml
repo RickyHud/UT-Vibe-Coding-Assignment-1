@@ -25,7 +25,9 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Keep the public copy static
-        run: rm -rf src/app/api
+        run: |
+          rm -rf src/app/api
+          find src/app -name page.tsx -print0 | xargs -0 sed -i 's/export const dynamicParams = true/export const dynamicParams = false/'
       - run: npm run build
         env:
           STATIC_EXPORT: "1"
