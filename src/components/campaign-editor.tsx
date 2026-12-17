@@ -422,7 +422,11 @@ function StrategyEditor({
   const [copied, setCopied] = useState(false);
   const link = useSyncExternalStore(
     () => () => {},
-    () => `${window.location.origin}/i/${campaignId}`,
+    () => {
+      const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+      const slash = base ? "/" : "";
+      return `${window.location.origin}${base}/i/${campaignId}${slash}`;
+    },
     () => "",
   );
   const sources = researchSources(strategy.fitNote);
