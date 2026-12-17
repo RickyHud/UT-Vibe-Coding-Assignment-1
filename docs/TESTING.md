@@ -126,3 +126,11 @@ The app now seeds a published fictional campaign, `11111111-1111-4111-8111-11111
 | Open results, then reload | Passed. 1 incomplete interview. The packed-meal quote was still listed. |
 
 Authentication is not implemented. Answers stay in the browser that created them. A different browser, or a cleared site data store, does not see those answers. The interview link itself works in a fresh browser because the campaign is part of the app.
+
+## Public site — December 17, 2026
+
+Vercel was not signed in, and its anonymous local build cannot create symlinks on this Windows account. The public copy is GitHub Pages: https://rickyhud.github.io/UT-Vibe-Coding-Assignment-1/
+
+A fresh browser session, with no data from localhost, showed only “Demonstration: Night-shift hospital meals.” The button read “Open demonstration interview.” The interview link opened question 1 of 7. Choosing “I ate a meal I had packed before the shift.” produced a follow-up. Ending early saved the answer. After a reload, results still showed 1 incomplete interview and that quote. The edit screen showed the public interview link and a QR code.
+
+The public site cannot generate new questions. Only the built-in demonstration id is published as a page. Responses do not leave the browser. There is no login.

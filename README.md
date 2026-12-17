@@ -38,6 +38,8 @@ npm run dev
 
 Open http://localhost:3000.
 
+The public demonstration is https://rickyhud.github.io/UT-Vibe-Coding-Assignment-1/. It does not call a model. Open **Demonstration: Night-shift hospital meals**, or go straight to the interview: https://rickyhud.github.io/UT-Vibe-Coding-Assignment-1/i/11111111-1111-4111-8111-111111111111/
+
 The homepage asks for a business idea. With `OPENAI_API_KEY`, the button calls the live research strategist. Without a key, it does not invent questions: it opens the built-in demonstration, **Demonstration: Night-shift hospital meals**. That campaign is already published. Review or edit the questions, copy the interview link or QR code, and complete the interview at `/i/11111111-1111-4111-8111-111111111111`. Answers and results stay in the browser that completed the interview.
 
 Create Campaign, at `/campaigns/new`, still offers the older sample scenarios:
